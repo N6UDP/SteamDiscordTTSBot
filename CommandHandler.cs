@@ -31,7 +31,7 @@ namespace DiscordBotTTS
         private async ValueTask HandleCommandAsync(NetCord.Gateway.Message message)
         {
             Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Message received from {message.Author.Username}: '{message.Content}'");
-            
+
             // Don't process the command if it was a system message or bot message
             if (message.Author.IsBot)
             {
@@ -292,7 +292,7 @@ namespace DiscordBotTTS
                 if (voiceChannelId.HasValue)
                 {
                     Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Voice channel ID provided: {voiceChannelId.Value}");
-                    
+
                     // Try to get the voice channel from the guild cache
                     if (_client.Cache.Guilds.TryGetValue(guildId, out var guild))
                     {
@@ -325,7 +325,7 @@ namespace DiscordBotTTS
                 else
                 {
                     Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - No voice channel ID provided, checking user's current voice state");
-                    
+
                     // Try to get the user's current voice channel from voice states
                     if (_client.Cache.Guilds.TryGetValue(guildId, out var guild))
                     {
@@ -355,14 +355,14 @@ namespace DiscordBotTTS
 
                 // Call the TTS module join method
                 await _ttsModule.JoinChannel(targetVoiceChannel, textChannel, guildId, _client);
-                
+
                 // Send success message
                 string message_text = targetVoiceChannel != null
                     ? $"Joined voice channel: {channelInfo}"
                     : "Attempted to join voice channel";
-                    
+
                 await textChannel.SendMessageAsync(new MessageProperties { Content = message_text });
-                
+
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Join command completed for channel: {channelInfo}");
             }
             catch (Exception ex)

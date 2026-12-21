@@ -29,7 +29,7 @@ namespace DiscordBotTTS
         static Task dq;
 
         static Task saver;
-        
+
         private RestClient _restClient;
 
         public async Task UserInfoAsync(User user = null, TextChannel channel = null)
@@ -79,7 +79,7 @@ namespace DiscordBotTTS
             _pocketLocalPaths = bool.TryParse(ConfigurationManager.AppSettings.Get("PocketTTS_LocalPaths"), out var lp) ? lp : false;
             Log($"Engine switches — SystemSpeech={_enableSystemSpeech}, CoquiTTS={_enableCoquiTTS}, PocketTTS={_enablePocketTTS}, PocketLocalPaths={_pocketLocalPaths}");
         }
-        
+
         // Load Coqui voice configuration from app.config
         private static void LoadCoquiVoiceConfiguration()
         {
@@ -88,7 +88,7 @@ namespace DiscordBotTTS
                 try
                 {
                     var coquiMode = ConfigurationManager.AppSettings.Get("CoquiMode")?.ToLower() ?? "exe";
-                    
+
                     if (coquiMode == "exe")
                     {
                         // Load voice model mappings for exe mode (legacy)
@@ -105,7 +105,7 @@ namespace DiscordBotTTS
                                 }
                             }
                         }
-                        
+
                         Log($"Loaded {coquiVoiceModels.Count} Coqui voice models for exe mode");
                     }
                     // Server mode is now handled in InitializeCoquiServerAsync with parallel discovery
@@ -116,7 +116,7 @@ namespace DiscordBotTTS
                 }
             }
         }
-        
+
         // Initialize Coqui TTS server on application startup
         public static async Task InitializeCoquiServerAsync()
         {
@@ -131,23 +131,23 @@ namespace DiscordBotTTS
             {
                 Log("Initializing Coqui TTS server at startup...");
                 await EnsureCoquiServerStarted();
-                
+
                 // Start speaker discovery in parallel with server startup
                 var speakerDiscoveryTask = Task.Run(async () => await DiscoverCoquiSpeakers());
-                
+
                 // Wait for server to be ready with retry mechanism
                 await WaitForServerReady();
-                
+
                 // Wait for speaker discovery to complete and load configuration
                 Log("Waiting for speaker discovery to complete...");
                 var discoveredSpeakers = await speakerDiscoveryTask;
-                
+
                 // Load discovered speakers into voice models
                 foreach (var speaker in discoveredSpeakers)
                 {
                     coquiVoiceModels[$"CoQui_{speaker}"] = speaker;
                 }
-                
+
                 Log($"Loaded {coquiVoiceModels.Count} Coqui speakers for server mode (discovered in parallel)");
             }
             else
@@ -155,19 +155,19 @@ namespace DiscordBotTTS
                 Log("Coqui TTS server mode disabled - using exe mode");
             }
         }
-        
+
         // Discover available speakers for the loaded model
         private static async Task<List<string>> DiscoverCoquiSpeakers()
         {
             var speakers = new List<string>();
-            
+
             try
             {
                 var coquiPath = ConfigurationManager.AppSettings.Get("coquitts") ?? "tts";
                 var model = ConfigurationManager.AppSettings.Get("coqui_server_model") ?? "tts_models/en/ljspeech/tacotron2-DDC";
-                
+
                 Log($"Discovering speakers for model: {model}");
-                
+
                 var process = new Process
                 {
                     StartInfo = new ProcessStartInfo
@@ -180,23 +180,23 @@ namespace DiscordBotTTS
                         CreateNoWindow = true
                     }
                 };
-                
+
                 process.Start();
                 var output = await process.StandardOutput.ReadToEndAsync();
                 var error = await process.StandardError.ReadToEndAsync();
                 await process.WaitForExitAsync();
-                
+
                 if (!string.IsNullOrEmpty(error))
                 {
                     Log($"Speaker discovery stderr: {error}", "Warning");
-                    
+
                     // Extract speaker list from stderr (due to logging issue)
                     var match = Regex.Match(error, @"Message: \[([^\]]+)\]");
                     if (match.Success)
                     {
                         var speakerListText = match.Groups[1].Value;
                         var speakerMatches = Regex.Matches(speakerListText, @"'([^']+)'");
-                        
+
                         foreach (Match speakerMatch in speakerMatches)
                         {
                             var speakerName = speakerMatch.Groups[1].Value;
@@ -207,11 +207,11 @@ namespace DiscordBotTTS
                         }
                     }
                 }
-                
+
                 if (!string.IsNullOrEmpty(output))
                 {
                     Log($"Speaker discovery output: {output}");
-                    
+
                     // Parse speaker list from output (fallback)
                     var lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
                     foreach (var line in lines)
@@ -230,13 +230,13 @@ namespace DiscordBotTTS
                         }
                     }
                 }
-                
+
                 Log($"Discovered {speakers.Count} speakers: {string.Join(", ", speakers)}");
             }
             catch (Exception ex)
             {
                 Log($"Error discovering speakers: {ex.Message}", "Warning");
-                
+
                 // Fallback to config if discovery fails
                 var fallbackConfig = ConfigurationManager.AppSettings.Get("CoquiSpeakers");
                 if (!string.IsNullOrEmpty(fallbackConfig))
@@ -245,22 +245,22 @@ namespace DiscordBotTTS
                     Log($"Using fallback speakers from config: {string.Join(", ", speakers)}");
                 }
             }
-            
+
             return speakers;
         }
-        
+
         // Wait for Coqui TTS server to be ready with retry mechanism
         private static async Task WaitForServerReady()
         {
             var port = ConfigurationManager.AppSettings.Get("coqui_server_port") ?? "5002";
             var startupTimeout = int.Parse(ConfigurationManager.AppSettings.Get("coqui_server_startup_timeout") ?? "60");
             var retryInterval = int.Parse(ConfigurationManager.AppSettings.Get("coqui_server_retry_interval") ?? "2");
-            
+
             var maxRetries = startupTimeout / retryInterval;
             var attempt = 0;
-            
+
             Log($"Waiting for Coqui TTS server to be ready (timeout: {startupTimeout}s, retry interval: {retryInterval}s)...");
-            
+
             while (attempt < maxRetries)
             {
                 try
@@ -280,17 +280,17 @@ namespace DiscordBotTTS
                 {
                     Log($"Server not ready yet: {ex.Message}, retrying in {retryInterval}s... (attempt {attempt + 1}/{maxRetries})");
                 }
-                
+
                 attempt++;
                 if (attempt < maxRetries)
                 {
                     await Task.Delay(retryInterval * 1000);
                 }
             }
-            
+
             Log($"Coqui TTS server did not become ready within {startupTimeout}s timeout", "Warning");
         }
-        
+
         // Cleanup Coqui TTS server on application exit
         public static void CleanupCoquiServer()
         {
@@ -1295,19 +1295,19 @@ namespace DiscordBotTTS
                           $"Voice directory: `{voiceDir}`"
             });
         }
-        
+
         // Start Coqui TTS Server if configured
         private static async Task<bool> EnsureCoquiServerStarted()
         {
             var coquiMode = ConfigurationManager.AppSettings.Get("CoquiMode")?.ToLower() ?? "exe";
             if (coquiMode != "server")
                 return false; // Not using server mode
-                
+
             lock (_serverLock)
             {
                 if (_serverStarted && _coquiServerProcess != null && !_coquiServerProcess.HasExited)
                     return true; // Already running
-                    
+
                 try
                 {
                     var serverPath = ConfigurationManager.AppSettings.Get("coqui_server");
@@ -1315,27 +1315,27 @@ namespace DiscordBotTTS
                     var useCuda = bool.Parse(ConfigurationManager.AppSettings.Get("coqui_server_use_cuda") ?? "false");
                     var debug = bool.Parse(ConfigurationManager.AppSettings.Get("coqui_server_debug") ?? "false");
                     var model = ConfigurationManager.AppSettings.Get("coqui_server_model") ?? "tts_models/en/ljspeech/tacotron2-DDC";
-                    
+
                     if (string.IsNullOrEmpty(serverPath))
                     {
                         Log("Coqui server path not configured", "Warning");
                         return false;
                     }
-                    
+
                     var args = new List<string>
                     {
                         "--port", port,
                         "--model_name", model
                     };
-                    
+
                     if (useCuda)
                         args.Add("--use_cuda");
-                        
+
                     if (debug)
                         args.Add("--debug");
-                    
+
                     Log($"Starting Coqui TTS server: {serverPath} {string.Join(" ", args)}");
-                    
+
                     _coquiServerProcess = new Process
                     {
                         StartInfo = new ProcessStartInfo
@@ -1348,27 +1348,27 @@ namespace DiscordBotTTS
                             CreateNoWindow = true
                         }
                     };
-                    
+
                     // Log server output
                     _coquiServerProcess.OutputDataReceived += (sender, e) =>
                     {
                         if (!string.IsNullOrEmpty(e.Data))
                             Log($"CoquiServer: {e.Data}");
                     };
-                    
+
                     _coquiServerProcess.ErrorDataReceived += (sender, e) =>
                     {
                         if (!string.IsNullOrEmpty(e.Data))
                             Log($"CoquiServer ERROR: {e.Data}", "Warning");
                     };
-                    
+
                     _coquiServerProcess.Start();
                     _coquiServerProcess.BeginOutputReadLine();
                     _coquiServerProcess.BeginErrorReadLine();
-                    
+
                     _serverStarted = true;
                     Log($"Coqui TTS server started on port {port}");
-                    
+
                     return true;
                 }
                 catch (Exception ex)
@@ -1378,7 +1378,7 @@ namespace DiscordBotTTS
                 }
             }
         }
-        
+
         // The command's Run Mode MUST be set to RunMode.Async, otherwise, being connected to a voice channel will block the gateway thread.
         public async Task JoinChannel(object channel = null, TextChannel textChannel = null, ulong guildId = 0, GatewayClient gatewayClient = null)
         {
@@ -1414,11 +1414,11 @@ namespace DiscordBotTTS
             {
                 // Create NetCord voice connection
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Attempting to join voice channel: {voiceChannel.Name} (ID: {voiceChannel.Id})");
-                
+
                 var voiceClient = await gatewayClient.JoinVoiceChannelAsync(guildId, voiceChannel.Id);
-                
+
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Voice client created, starting connection...");
-                
+
                 // Connect to voice
                 var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 ValueTask OnReady()
@@ -1441,12 +1441,12 @@ namespace DiscordBotTTS
                 {
                     voiceClient.Ready -= OnReady;
                 }
-                
+
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Voice client connected, entering speaking state...");
-                
+
                 // Enter speaking state to be able to send voice
                 await voiceClient.EnterSpeakingStateAsync(new SpeakingProperties(SpeakingFlags.Microphone));
-                
+
                 // Create output stream for sending voice. Wrap it in the Opus encoder
                 // ONCE here and reuse it for every message — disposing an OpusEncodeStream
                 // cascades and disposes the underlying voice stream, so creating a new one
@@ -1454,17 +1454,17 @@ namespace DiscordBotTTS
                 // send and make subsequent sends throw ObjectDisposedException.
                 var voiceStream = voiceClient.CreateVoiceStream();
                 var outputStream = new OpusEncodeStream(voiceStream, PcmFormat.Short, VoiceChannels.Stereo, OpusApplication.Audio);
-                
+
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Voice connection established successfully");
-                
+
                 if (textChannel != null)
                 {
                     await textChannel.SendMessageAsync(new MessageProperties { Content = $"Connected to voice channel: {voiceChannel.Name}" });
                 }
-                
+
                 // Store the gateway client for proper disconnection
                 _gatewayClient = gatewayClient;
-                
+
                 // Store the voice connection
                 map[guildId] = (voiceClient, voiceChannel, outputStream, new SemaphoreSlim(1, 1));
             }
@@ -1612,12 +1612,12 @@ namespace DiscordBotTTS
         private async Task<(Process process, string path)> CreateTTSFile(string cleanmsg, string voice)
         {
             var path = Path.GetTempFileName() + ".wav"; // Ensure wav extension for Coqui TTS
-            
+
             // Load Coqui configuration if not already loaded
             LoadCoquiVoiceConfiguration();
-            
+
             var coquiMode = ConfigurationManager.AppSettings.Get("CoquiMode")?.ToLower() ?? "exe";
-            
+
             if (coquiMode == "server")
             {
                 // Use server API mode
@@ -1631,7 +1631,7 @@ namespace DiscordBotTTS
                 return (process, path);
             }
         }
-        
+
         private Process CreateTTSFileViaExe(string cleanmsg, string voice, string path)
         {
             // Get model for the specified voice from configuration
@@ -1640,9 +1640,9 @@ namespace DiscordBotTTS
             {
                 modelName = configuredModel;
             }
-            
+
             var modelArgs = $"--model_name {modelName}";
-            
+
             return Process.Start(new ProcessStartInfo
             {
                 FileName = ConfigurationManager.AppSettings.Get("coquitts") ?? "tts", // Use tts.exe as fallback
@@ -1652,7 +1652,7 @@ namespace DiscordBotTTS
                 RedirectStandardError = true
             });
         }
-        
+
         private async Task<Process> CreateTTSFileViaServer(string cleanmsg, string voice, string path)
         {
             try
@@ -1663,27 +1663,27 @@ namespace DiscordBotTTS
                     Log("Coqui server not available, falling back to exe mode", "Warning");
                     return CreateTTSFileViaExe(cleanmsg, voice, path);
                 }
-                
+
                 var port = ConfigurationManager.AppSettings.Get("coqui_server_port") ?? "5002";
                 var timeout = int.Parse(ConfigurationManager.AppSettings.Get("coqui_server_timeout") ?? "30");
-                
+
                 // Get speaker name from voice mapping
                 string speakerName = null;
                 if (coquiVoiceModels.TryGetValue(voice, out var configuredSpeaker))
                 {
                     speakerName = configuredSpeaker;
                 }
-                
+
                 // Get default language from config
                 var defaultLanguage = ConfigurationManager.AppSettings.Get("coqui_server_default_language") ?? "en";
-                
+
                 // Coqui TTS server API expects form POST data
                 var formData = new List<KeyValuePair<string, string>>
                 {
                     new KeyValuePair<string, string>("text", cleanmsg),
                     new KeyValuePair<string, string>("language_id", defaultLanguage)
                 };
-                
+
                 if (!string.IsNullOrEmpty(speakerName))
                 {
                     formData.Add(new KeyValuePair<string, string>("speaker_id", speakerName));
@@ -1693,20 +1693,20 @@ namespace DiscordBotTTS
                 {
                     Log($"No speaker mapping found for voice: '{voice}', using default");
                 }
-                
+
                 var content = new FormUrlEncodedContent(formData);
-                
+
                 Log($"Calling Coqui TTS server API: text='{cleanmsg}', speaker_id='{speakerName}'");
-                
+
                 var response = await _httpClient.PostAsync($"http://localhost:{port}/api/tts", content);
-                
+
                 if (response.IsSuccessStatusCode)
                 {
                     var audioData = await response.Content.ReadAsByteArrayAsync();
                     await File.WriteAllBytesAsync(path, audioData);
-                    
+
                     Log($"Successfully generated TTS via server API: {path}");
-                    
+
                     // Return a dummy completed process since we already have the file
                     return Process.Start(new ProcessStartInfo
                     {
@@ -1990,10 +1990,10 @@ namespace DiscordBotTTS
                 try
                 {
                     Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Disconnecting from voice channel: {voiceChannel?.Name}");
-                    
+
                     // Wait for any pending operations to complete
                     await sem.WaitAsync();
-                    
+
                     // Use gateway client to properly disconnect from voice channel
                     if (_gatewayClient != null)
                     {
@@ -2009,7 +2009,7 @@ namespace DiscordBotTTS
                             Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Error updating voice state: {ex.Message}");
                         }
                     }
-                    
+
                     // Dispose the output stream BEFORE disposing the voice client
                     if (outputStream != null)
                     {
@@ -2025,7 +2025,7 @@ namespace DiscordBotTTS
                             Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Error disposing output stream: {ex.Message}");
                         }
                     }
-                    
+
                     // Dispose the voice client AFTER disposing the output stream
                     if (voiceClient != null)
                     {
@@ -2040,9 +2040,9 @@ namespace DiscordBotTTS
                             Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Error disposing voice client: {ex.Message}");
                         }
                     }
-                    
+
                     Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Successfully disconnected from voice channel");
-                    
+
                     if (textChannel != null)
                     {
                         await textChannel.SendMessageAsync(new MessageProperties { Content = $"Left voice channel: {voiceChannel?.Name ?? "Unknown"}" });
@@ -2228,7 +2228,7 @@ namespace DiscordBotTTS
                 {
                     steamIdtoDiscordId.TryRemove(userPrefs.SteamId, out _);
                 }
-                
+
                 await textChannel.SendMessageAsync(new MessageProperties { Content = $"{username} has been unlinked from Steam ID {userPrefs.SteamId}." });
                 Log($"User {username} ({userId}) unlinked from Steam ID {userPrefs.SteamId}");
             }
@@ -2244,7 +2244,7 @@ namespace DiscordBotTTS
             {
                 var steamStatus = userPrefs.SteamId != 0 ? "Linked" : "Not linked";
                 var voiceInfo = !string.IsNullOrEmpty(userPrefs.Voice) ? userPrefs.Voice : "Default";
-                
+
                 await textChannel.SendMessageAsync(new MessageProperties
                 {
                     Content = $"**Link Verification for {username}:**\n" +
@@ -2254,7 +2254,7 @@ namespace DiscordBotTTS
                              $"Rate: {userPrefs.Rate}\n" +
                              $"Guild ID: {userPrefs.GuildId}"
                 });
-                
+
                 Log($"Link verification requested for user {username} ({userId})");
             }
             else
@@ -2495,14 +2495,14 @@ namespace DiscordBotTTS
 
         static List<string> voices = new List<string>();
         static Dictionary<string, string> coquiVoiceModels = new Dictionary<string, string>();
-        
+
         public string CheckVoice(string voice)
         {
             voice = voice.Trim();
 
             if (voice.StartsWith("Piper_", StringComparison.OrdinalIgnoreCase))
                 return _enablePiperTTS ? piperVoiceModels.Keys.FirstOrDefault(key => key.Equals(voice, StringComparison.OrdinalIgnoreCase)) ?? "" : "";
-            
+
             // Check for PocketTTS voices — any voice starting with "Pocket" prefix
             if (voice.StartsWith("Pocket", StringComparison.OrdinalIgnoreCase))
             {
@@ -2541,23 +2541,23 @@ namespace DiscordBotTTS
 
                 // Load Coqui configuration if not already loaded
                 LoadCoquiVoiceConfiguration();
-                
+
                 // Allow generic "CoQui" for default
                 if (voice.Equals("CoQui", StringComparison.OrdinalIgnoreCase))
                 {
                     return coquiVoiceModels.Keys.FirstOrDefault() ?? "CoQui_female_1";  // Use first configured voice or default
                 }
-                
+
                 // Check if the voice is in our configured list
                 if (coquiVoiceModels.ContainsKey(voice))
                 {
                     return voice;
                 }
-                
+
                 // If not found in configured list but starts with CoQui, allow it anyway for flexibility
                 return voice;
             }
-            
+
             // Check for System.Speech voices
             if (!_enableSystemSpeech)
                 return "";
@@ -2585,7 +2585,7 @@ namespace DiscordBotTTS
                 return "";
             }
         }
-        
+
         public async Task ListVoices(TextChannel channel)
         {
             var sections = new List<string>();
@@ -2646,7 +2646,7 @@ namespace DiscordBotTTS
                 await channel.SendMessageAsync(new MessageProperties { Content = "No TTS engines are enabled." });
                 return;
             }
-            
+
             await channel.SendMessageAsync(new MessageProperties
             {
                 Content = $"**Available TTS Voices:**\n\n" +

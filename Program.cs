@@ -30,7 +30,7 @@ namespace DiscordBotTTS
                 MumbleModule.Cleanup();
                 Environment.Exit(0);
             };
-            
+
             AppDomain.CurrentDomain.ProcessExit += (sender, e) =>
             {
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Application exiting, cleaning up...");
@@ -38,11 +38,11 @@ namespace DiscordBotTTS
                 TTSModule.CleanupPocketTTSServer();
                 MumbleModule.Cleanup();
             };
-            
+
             try
             {
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Starting bot initialization...");
-                
+
                 _ = Steam.RunSteamTask();
 
                 _ = bool.TryParse(ConfigurationManager.AppSettings.Get("EnableMessageContent"), out bool useMessageContent);
@@ -50,7 +50,7 @@ namespace DiscordBotTTS
                 var intents = useMessageContent ? GatewayIntents.AllNonPrivileged | GatewayIntents.MessageContent : GatewayIntents.AllNonPrivileged;
 
                 var botToken = ConfigurationManager.AppSettings.Get("BotToken");
-                
+
                 if (string.IsNullOrEmpty(botToken))
                 {
                     Console.WriteLine("ERROR: Bot token is null or empty. Check your App.config file.");
@@ -60,7 +60,7 @@ namespace DiscordBotTTS
                 Console.WriteLine($"Bot token found, length: {botToken.Length}");
                 Console.WriteLine($"Intents: {intents}");
                 Console.WriteLine($"Message content enabled: {useMessageContent}");
-                
+
                 // Initialize the TTS module
                 slashtts = new TTSModule();
 
@@ -72,11 +72,11 @@ namespace DiscordBotTTS
                 SteamGuardBridge.Rest = _restClient;
                 if (ulong.TryParse(ConfigurationManager.AppSettings.Get("SteamGuard_DiscordChannelId"), out var steamGuardChannelId))
                     SteamGuardBridge.PromptChannelId = steamGuardChannelId;
-                
+
                 // Set the RestClient for the slash command TTS module
                 slashtts.SetRestClient(_restClient);
                 _client = new GatewayClient(token, new GatewayClientConfiguration { Intents = intents });
-                
+
                 _client.Ready += Client_Ready;
 
                 // Log gateway disconnects. NetCord auto-reconnects recoverable
@@ -90,7 +90,7 @@ namespace DiscordBotTTS
                         Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Discord gateway disconnected and will NOT reconnect (likely invalid BotToken or a fatal gateway error). Check your App.config.");
                     return ValueTask.CompletedTask;
                 };
-                
+
                 _client.InteractionCreate += async interaction =>
                 {
                     Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Interaction received from {interaction.User.Username}");
@@ -153,7 +153,7 @@ namespace DiscordBotTTS
 
             // The gateway is up, so the Steam Guard bridge can now deliver prompts.
             SteamGuardBridge.DiscordReady = true;
-            
+
             foreach (var guild in _client.Cache.Guilds.Values)
             {
                 Console.WriteLine($"  - {guild.Name} (ID: {guild.Id})");
@@ -220,7 +220,7 @@ namespace DiscordBotTTS
                     new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "channel", "Mumble channel name to join") { Required = true }
                 })}
             };
-            
+
             List<SlashCommandProperties> builtCommands = new List<SlashCommandProperties>();
             foreach ((var command, (var description, var options)) in commands)
             {
@@ -230,9 +230,9 @@ namespace DiscordBotTTS
                 };
                 builtCommands.Add(commandData);
             }
-            
+
             Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Registering {builtCommands.Count} slash commands...");
-            
+
             foreach (var guild in _client.Cache.Guilds.Values)
             {
                 try
@@ -255,7 +255,7 @@ namespace DiscordBotTTS
         private async Task SlashCommandHandler(SlashCommandInteraction command)
         {
             Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Slash command received: {command.Data.Name} from {command.User.Username}");
-            
+
             try
             {
                 var textChannel = command.Channel as TextChannel;
@@ -263,32 +263,32 @@ namespace DiscordBotTTS
                 var username = command.User.Username;
                 var guildId = command.GuildId.Value;
                 var commandName = command.Data.Name;
-                
+
                 // Send immediate response to acknowledge the interaction
                 await command.SendResponseAsync(InteractionCallback.Message($"Processing {commandName} command..."));
-                
+
                 // Handle special case commands that need slash-specific logic
                 if (commandName == "help")
                 {
                     await slashtts.Help(textChannel);
                     return;
                 }
-                
+
                 // Handle join command with special voice channel parsing
                 if (commandName == "join")
                 {
                     var channelOption = command.Data.Options?.FirstOrDefault(o => o.Name == "channel")?.Value;
                     ulong? voiceChannelId = null;
-                    
+
                     if (channelOption != null && ulong.TryParse(channelOption.ToString(), out ulong channelId))
                     {
                         voiceChannelId = channelId;
                     }
-                    
+
                     await _ch.HandleTTSCommandAsync(commandName, textChannel, guildId, userId, username, null, voiceChannelId);
                     return;
                 }
-                
+
                 // Handle link command with special parameter parsing
                 if (commandName == "link")
                 {
@@ -296,7 +296,7 @@ namespace DiscordBotTTS
                     var voice = command.Data.Options?.FirstOrDefault(o => o.Name == "voice")?.Value?.ToString() ?? "Microsoft David";
                     var rateObj = command.Data.Options?.FirstOrDefault(o => o.Name == "rate")?.Value;
                     var rate = rateObj != null ? Convert.ToInt32(rateObj) : 0;
-                    
+
                     if (steamIdStr != null && ulong.TryParse(steamIdStr, out ulong steamId))
                     {
                         // Create fake args array for the shared handler
@@ -309,7 +309,7 @@ namespace DiscordBotTTS
                     }
                     return;
                 }
-                
+
                 // Handle changevoice command with special parameter parsing
                 if (commandName == "changevoice")
                 {
@@ -326,7 +326,7 @@ namespace DiscordBotTTS
                     }
                     return;
                 }
-                
+
                 // Handle changerate command with special parameter parsing
                 if (commandName == "changerate")
                 {
@@ -344,7 +344,7 @@ namespace DiscordBotTTS
                     }
                     return;
                 }
-                
+
                 // Handle commands that don't need special parameter parsing
                 switch (commandName)
                 {

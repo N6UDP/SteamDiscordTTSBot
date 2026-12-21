@@ -259,7 +259,7 @@ dotnet run
 
 ## Recent Changes
 
-- **2026-12-20**: Upgraded to .NET 11 / `net11.0-windows` and latest available packages: NetCord/Services 1.0.0-beta.32, SteamKit2 4.0.0-Beta.3, and System.Configuration.ConfigurationManager/System.Speech 11.0.1. MumbleSharp remains on the custom 2.0.2-seqfix build. PocketTTS was synced to upstream 4.0.1 while retaining the fork's `--device` and `--local-paths` server options; the bot now starts it with `--default-voice`. Rewrote repository history to remove Copilot co-author trailers and force-pushed master.
+- **2026-12-20**: Upgraded to .NET 11 / `net11.0-windows` and latest available packages: NetCord/Services 1.0.0-beta.32, SteamKit2 4.0.0-Beta.3, and System.Configuration.ConfigurationManager/System.Speech 11.0.1. MumbleSharp remains on the custom 2.0.2-seqfix build. PocketTTS was synced to upstream 4.0.1 while retaining the fork's `--device` and `--local-paths` server options; the bot now starts it with `--default-voice`. Applied `dotnet format` and added a repository cspell dictionary. Rewrote repository history to remove Copilot co-author trailers and force-pushed master.
 
 - **2026-10-02**: Added `Piper_` TTS via `python -m piper` and ffmpeg; ZIP uploads accept exactly one matched `.onnx`/`.onnx.json` pair or one PocketTTS `.wav`/`.mp3`/`.safetensors` file. Piper files are stored under `PocketTTS_VoiceDirectory/piper` and rediscovered on startup; rename/delete/list support Piper voices. Downloads and decompression are bounded, entry counts capped, upload names restricted. `EnablePiperTTS`, `PiperTTS_Python`, and `PiperTTS_MaxUploadSizeMB` are documented in the example config. Piper CLI was not installed locally for a live synthesis check.
 

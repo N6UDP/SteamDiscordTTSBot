@@ -339,7 +339,7 @@ namespace DiscordBotTTS
 
                 if (callback.Result == EResult.AccountLogonDenied)
                 {
-                    // if we recieve AccountLogonDenied or one of it's flavors (AccountLogonDeniedNoMailSent, etc)
+                    // if we receive AccountLogonDenied or one of its variants (AccountLogonDeniedNoMailSent, etc)
                     // then the account we're logging into is SteamGuard protected
                     // see sample 5 for how SteamGuard can be handled
 
