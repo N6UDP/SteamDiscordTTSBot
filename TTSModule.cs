@@ -348,7 +348,9 @@ namespace DiscordBotTTS
                 }
             }
 
-            await EnsurePocketServerStarted();
+            if (!await EnsurePocketServerStarted())
+                return;
+
             await WaitForPocketServerReady();
 
             // Discover voices
@@ -525,7 +527,7 @@ namespace DiscordBotTTS
                         var parts = executable.Split(' ', 2);
                         fileName = parts[0];
                         var prefix = parts.Length > 1 ? parts[1] + " " : "";
-                        arguments = $"{prefix}serve --host {host} --port {port} --voice {defaultVoice}{localPathsFlag}{deviceFlag}";
+                        arguments = $"{prefix}serve --host {host} --port {port} --default-voice {defaultVoice}{localPathsFlag}{deviceFlag}";
                     }
 
                     Log($"Starting PocketTTS server: {fileName} {arguments}");
@@ -589,6 +591,13 @@ namespace DiscordBotTTS
 
             for (int attempt = 0; attempt < maxRetries; attempt++)
             {
+                if (_pocketServerProcess?.HasExited == true)
+                {
+                    Log($"PocketTTS process exited before becoming ready (exit code {_pocketServerProcess.ExitCode}). Review the STDERR lines above.", "Error");
+                    _pocketServerStarted = false;
+                    return;
+                }
+
                 try
                 {
                     var response = await _httpClient.GetAsync($"http://{host}:{port}/health");

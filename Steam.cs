@@ -46,6 +46,7 @@ namespace DiscordBotTTS
         // True when the current login attempt used a stored refresh token rather than
         // a fresh credential authentication (controls how a failure is handled).
         static volatile bool usingStoredToken;
+        static bool debugLoggingInitialized;
 
         private sealed class SteamAuthData
         {
@@ -142,56 +143,79 @@ namespace DiscordBotTTS
 
             LoadAuth();
 
+            if (bool.TryParse(ConfigurationManager.AppSettings.Get("SteamDebug") ?? "true", out var steamDebug) && steamDebug && !debugLoggingInitialized)
+            {
+                DebugLog.AddListener((category, message) => Log($"SteamKit2[{category}]: {message}", "Debug"));
+                DebugLog.Enabled = true;
+                debugLoggingInitialized = true;
+                Log("SteamKit2 debug logging enabled.");
+            }
+
+            if (string.IsNullOrWhiteSpace(refreshToken) && (string.IsNullOrWhiteSpace(user) || string.IsNullOrWhiteSpace(pass)))
+            {
+                Log("Steam login cannot start: SteamUser/SteamPass are empty and no stored refresh token is available.", "Error");
+                return Task.CompletedTask;
+            }
+
             return Task.Run(() =>
             {
-
                 while (true)
                 {
-                    // create our steamclient instance
-                    var configuration = SteamConfiguration.Create(b => b.WithProtocolTypes(ProtocolTypes.Tcp));
-                    steamClient = new SteamClient(configuration);
-                    // create the callback manager which will route callbacks to function calls
-                    manager = new CallbackManager(steamClient);
-
-                    // get the steamuser handler, which is used for logging on after successfully connecting
-                    steamUser = steamClient.GetHandler<SteamUser>();
-                    // get the steam friends handler, which is used for interacting with friends on the network after logging on
-                    steamFriends = steamClient.GetHandler<SteamFriends>();
-
-                    // register a few callbacks we're interested in
-                    // these are registered upon creation to a callback manager, which will then route the callbacks
-                    // to the functions specified
-                    manager.Subscribe<SteamClient.ConnectedCallback>(OnConnected);
-                    manager.Subscribe<SteamClient.DisconnectedCallback>(OnDisconnected);
-
-                    manager.Subscribe<SteamUser.LoggedOnCallback>(OnLoggedOn);
-                    manager.Subscribe<SteamUser.LoggedOffCallback>(OnLoggedOff);
-
-                    // we use the following callbacks for friends related activities
-                    manager.Subscribe<SteamUser.AccountInfoCallback>(OnAccountInfo);
-                    manager.Subscribe<SteamFriends.FriendsListCallback>(OnFriendsList);
-                    manager.Subscribe<SteamFriends.PersonaStateCallback>(OnPersonaState);
-                    manager.Subscribe<SteamFriends.FriendAddedCallback>(OnFriendAdded);
-                    manager.Subscribe<SteamFriends.FriendMsgCallback>(OnFriendMsg);
-
-                    isRunning = true;
-
-                    Log("Connecting to Steam...");
-
-                    // initiate the connection
-                    steamClient.Connect();
-
-                    // create our callback handling loop
-                    while (isRunning)
+                    try
                     {
-                        // in order for the callbacks to get routed, they need to be handled by the manager
-                        manager.RunWaitCallbacks(TimeSpan.FromSeconds(0.1));
-                    }
+                        // create our steamclient instance
+                        var configuration = SteamConfiguration.Create(b => b.WithProtocolTypes(ProtocolTypes.Tcp));
+                        steamClient = new SteamClient(configuration);
+                        // create the callback manager which will route callbacks to function calls
+                        manager = new CallbackManager(steamClient);
 
-                    // Make sure the underlying connection is fully torn down before we
-                    // build a new SteamClient on the next iteration (avoids leaking the
-                    // old connection when we bailed out of the loop after a login failure).
-                    try { steamClient.Disconnect(); } catch { }
+                        // get the steamuser handler, which is used for logging on after successfully connecting
+                        steamUser = steamClient.GetHandler<SteamUser>();
+                        // get the steam friends handler, which is used for interacting with friends on the network after logging on
+                        steamFriends = steamClient.GetHandler<SteamFriends>();
+
+                        // register a few callbacks we're interested in
+                        // these are registered upon creation to a callback manager, which will then route the callbacks
+                        // to the functions specified
+                        manager.Subscribe<SteamClient.ConnectedCallback>(OnConnected);
+                        manager.Subscribe<SteamClient.DisconnectedCallback>(OnDisconnected);
+
+                        manager.Subscribe<SteamUser.LoggedOnCallback>(OnLoggedOn);
+                        manager.Subscribe<SteamUser.LoggedOffCallback>(OnLoggedOff);
+
+                        // we use the following callbacks for friends related activities
+                        manager.Subscribe<SteamUser.AccountInfoCallback>(OnAccountInfo);
+                        manager.Subscribe<SteamFriends.FriendsListCallback>(OnFriendsList);
+                        manager.Subscribe<SteamFriends.PersonaStateCallback>(OnPersonaState);
+                        manager.Subscribe<SteamFriends.FriendAddedCallback>(OnFriendAdded);
+                        manager.Subscribe<SteamFriends.FriendMsgCallback>(OnFriendMsg);
+
+                        isRunning = true;
+
+                        Log("Connecting to Steam...");
+
+                        // initiate the connection
+                        steamClient.Connect();
+
+                        // create our callback handling loop
+                        while (isRunning)
+                        {
+                            // in order for the callbacks to get routed, they need to be handled by the manager
+                            manager.RunWaitCallbacks(TimeSpan.FromSeconds(0.1));
+                        }
+
+                    }
+                    catch (Exception ex)
+                    {
+                        Log($"Steam worker attempt failed: {ex}", "Error");
+                    }
+                    finally
+                    {
+                        // Tear down the old connection before retrying, so a failed
+                        // callback or network attempt cannot leak into the next client.
+                        try { steamClient?.Disconnect(); }
+                        catch (Exception ex) { Log($"Failed to disconnect Steam client cleanly: {ex.Message}", "Warning"); }
+                    }
 
                     if (permanentFailure)
                     {
@@ -317,7 +341,8 @@ namespace DiscordBotTTS
 
         static void OnDisconnected(SteamClient.DisconnectedCallback callback)
         {
-            Log("Disconnected from Steam");
+            var source = callback.UserInitiated ? "user-initiated shutdown" : "network failure or Steam server disconnect";
+            Log($"Disconnected from Steam ({source})", callback.UserInitiated ? "Info" : "Warning");
 
             isRunning = false;
         }

@@ -43,7 +43,7 @@ namespace DiscordBotTTS
             {
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Starting bot initialization...");
 
-                _ = Steam.RunSteamTask();
+                _ = MonitorSteamAsync();
 
                 _ = bool.TryParse(ConfigurationManager.AppSettings.Get("EnableMessageContent"), out bool useMessageContent);
 
@@ -142,6 +142,19 @@ namespace DiscordBotTTS
             {
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - FATAL ERROR: {ex.Message}");
                 Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            }
+        }
+
+        private static async Task MonitorSteamAsync()
+        {
+            try
+            {
+                await Steam.RunSteamTask();
+                Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Steam background task stopped.");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Steam background task failed: {ex}");
             }
         }
 

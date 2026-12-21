@@ -4,6 +4,8 @@
         <add key="BotToken" value="DISCORDBOTTOKENHERE" />
         <add key="SteamUser" value="user" />
         <add key="SteamPass" value="pass" />
+        <!-- Enable verbose SteamKit2 connection/authentication diagnostics. -->
+        <add key="SteamDebug" value="true" />
         <!-- Discord channel ID where the bot will prompt for a Steam Guard code on first
              login (or after the stored refresh token expires). Reply in that channel with
              the emailed code. Leave empty to use the console prompt only. The refresh token
