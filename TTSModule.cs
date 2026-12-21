@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Speech.Synthesis;
 using System.Speech.AudioFormat;
 using System.IO;
+using System.IO.Compression;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Configuration;
@@ -23,6 +24,7 @@ namespace DiscordBotTTS
     public class TTSModule
     {
         static ConcurrentDictionary<ulong, ValueTuple<VoiceClient, VoiceGuildChannel, Stream, SemaphoreSlim>> map = new ConcurrentDictionary<ulong, (VoiceClient, VoiceGuildChannel, Stream, SemaphoreSlim)>();
+        static ConcurrentDictionary<ulong, SemaphoreSlim> discordSendLocks = new ConcurrentDictionary<ulong, SemaphoreSlim>();
 
         static Task dq;
 
@@ -58,12 +60,14 @@ namespace DiscordBotTTS
         private static bool _pocketServerStarted = false;
         private static readonly object _pocketServerLock = new object();
         private static Dictionary<string, string> pocketVoiceModels = new Dictionary<string, string>();
+        private static Dictionary<string, string> piperVoiceModels = new Dictionary<string, string>();
         private static readonly string[] PocketPredefinedVoices = { "alba", "marius", "javert", "jean", "fantine", "cosette", "eponine", "azelma" };
 
         // Engine enable/disable switches
         private static bool _enableSystemSpeech = true;
         private static bool _enableCoquiTTS = true;
         private static bool _enablePocketTTS = true;
+        private static bool _enablePiperTTS = true;
         private static bool _pocketLocalPaths = false;
 
         public static void LoadEngineSwitch()
@@ -71,6 +75,7 @@ namespace DiscordBotTTS
             _enableSystemSpeech = bool.TryParse(ConfigurationManager.AppSettings.Get("EnableSystemSpeech"), out var es) ? es : true;
             _enableCoquiTTS = bool.TryParse(ConfigurationManager.AppSettings.Get("EnableCoquiTTS"), out var ec) ? ec : true;
             _enablePocketTTS = bool.TryParse(ConfigurationManager.AppSettings.Get("EnablePocketTTS"), out var ep) ? ep : true;
+            _enablePiperTTS = bool.TryParse(ConfigurationManager.AppSettings.Get("EnablePiperTTS"), out var ePiper) ? ePiper : true;
             _pocketLocalPaths = bool.TryParse(ConfigurationManager.AppSettings.Get("PocketTTS_LocalPaths"), out var lp) ? lp : false;
             Log($"Engine switches — SystemSpeech={_enableSystemSpeech}, CoquiTTS={_enableCoquiTTS}, PocketTTS={_enablePocketTTS}, PocketLocalPaths={_pocketLocalPaths}");
         }
@@ -319,6 +324,7 @@ namespace DiscordBotTTS
         // Initialize PocketTTS server on application startup
         public static async Task InitializePocketTTSServerAsync()
         {
+            DiscoverPiperVoices();
             if (!_enablePocketTTS)
             {
                 Log("PocketTTS engine disabled via config — skipping server startup");
@@ -380,6 +386,20 @@ namespace DiscordBotTTS
             LoadPocketVoicesJson();
 
             Log($"PocketTTS voice discovery complete: {pocketVoiceModels.Count} voices ({PocketPredefinedVoices.Length} predefined + {pocketVoiceModels.Count - PocketPredefinedVoices.Length} custom)");
+        }
+
+        private static void DiscoverPiperVoices()
+        {
+            piperVoiceModels.Clear();
+            var voiceDir = ConfigurationManager.AppSettings.Get("PocketTTS_VoiceDirectory") ?? "";
+            var piperDir = Path.Combine(voiceDir, "piper");
+            if (!_enablePiperTTS || string.IsNullOrEmpty(voiceDir) || !Directory.Exists(piperDir)) return;
+
+            foreach (var model in Directory.GetFiles(piperDir, "*.onnx"))
+            {
+                if (File.Exists(model + ".json"))
+                    piperVoiceModels[$"Piper_{Path.GetFileNameWithoutExtension(model)}"] = model;
+            }
         }
 
         private static readonly string PocketVoicesJsonPath = "pocketvoices.json";
@@ -854,17 +874,29 @@ namespace DiscordBotTTS
             return parts.Count > 0 ? " " + string.Join(" ", parts) : "";
         }
 
+        private static async Task CopyZipEntryAsync(ZipArchiveEntry entry, Stream output, long maxBytes)
+        {
+            if (entry.Length == 0 || entry.Length > maxBytes)
+                throw new InvalidDataException($"Archive entry '{entry.Name}' is empty or exceeds the extraction limit.");
+
+            using var source = entry.Open();
+            var buffer = new byte[81920];
+            long total = 0;
+            int bytesRead;
+            while ((bytesRead = await source.ReadAsync(buffer)) != 0)
+            {
+                total += bytesRead;
+                if (total > maxBytes)
+                    throw new InvalidDataException($"Archive entry '{entry.Name}' exceeds the extraction limit.");
+                await output.WriteAsync(buffer.AsMemory(0, bytesRead));
+            }
+        }
+
         public async Task UploadVoice(string name, ulong userId, TextChannel textChannel, string attachmentUrl, string fileName,
             bool truncate = false,
             int? lsdDecodeSteps = null, float? temperature = null, float? noiseClamp = null,
             float? eosThreshold = null, int? framesAfterEos = null)
         {
-            if (!_enablePocketTTS)
-            {
-                await textChannel.SendMessageAsync(new MessageProperties { Content = "PocketTTS engine is disabled." });
-                return;
-            }
-
             if (!IsUserAllowedToUpload(userId))
             {
                 await textChannel.SendMessageAsync(new MessageProperties { Content = "You don't have permission to upload custom voices." });
@@ -878,6 +910,12 @@ namespace DiscordBotTTS
                 return;
             }
 
+            if (!Regex.IsMatch(name, @"^[A-Za-z0-9_-]{1,64}$"))
+            {
+                await textChannel.SendMessageAsync(new MessageProperties { Content = "Voice name must be 1-64 letters, numbers, underscores, or hyphens." });
+                return;
+            }
+
             // Check name doesn't conflict with predefined voices
             if (PocketPredefinedVoices.Contains(name, StringComparer.OrdinalIgnoreCase))
             {
@@ -887,14 +925,14 @@ namespace DiscordBotTTS
 
             // Validate file extension
             var ext = Path.GetExtension(fileName).ToLowerInvariant();
-            if (ext != ".wav" && ext != ".mp3" && ext != ".safetensors")
+            if (ext != ".wav" && ext != ".mp3" && ext != ".safetensors" && ext != ".zip")
             {
-                await textChannel.SendMessageAsync(new MessageProperties { Content = "Unsupported file type. Please upload a .wav, .mp3, or .safetensors file." });
+                await textChannel.SendMessageAsync(new MessageProperties { Content = "Unsupported file type. Please upload a .wav, .mp3, .safetensors, or .zip file." });
                 return;
             }
 
             // Validate file size
-            var maxSizeMB = int.Parse(ConfigurationManager.AppSettings.Get("PocketTTS_MaxUploadSizeMB") ?? "10");
+            var maxSizeMB = int.Parse(ConfigurationManager.AppSettings.Get(ext == ".zip" ? "PiperTTS_MaxUploadSizeMB" : "PocketTTS_MaxUploadSizeMB") ?? (ext == ".zip" ? "100" : "10"));
 
             try
             {
@@ -902,12 +940,83 @@ namespace DiscordBotTTS
 
                 // Download the attachment
                 using var client = new HttpClient();
-                var data = await client.GetByteArrayAsync(attachmentUrl);
-
-                if (data.Length > maxSizeMB * 1024 * 1024)
+                using var response = await client.GetAsync(attachmentUrl, HttpCompletionOption.ResponseHeadersRead);
+                response.EnsureSuccessStatusCode();
+                using var download = new MemoryStream();
+                await using (var source = await response.Content.ReadAsStreamAsync())
                 {
-                    await textChannel.SendMessageAsync(new MessageProperties { Content = $"File exceeds maximum size of {maxSizeMB}MB." });
-                    return;
+                    var buffer = new byte[81920];
+                    int bytesRead;
+                    while ((bytesRead = await source.ReadAsync(buffer)) != 0)
+                    {
+                        if (download.Length + bytesRead > (long)maxSizeMB * 1024 * 1024)
+                            throw new InvalidDataException($"File exceeds maximum size of {maxSizeMB}MB.");
+                        await download.WriteAsync(buffer.AsMemory(0, bytesRead));
+                    }
+                }
+                var data = download.ToArray();
+
+                if (ext == ".zip")
+                {
+                    using var archive = new ZipArchive(new MemoryStream(data), ZipArchiveMode.Read);
+                    if (archive.Entries.Count > 100)
+                        throw new InvalidDataException("ZIP contains too many entries (maximum 100).");
+                    var models = archive.Entries.Where(entry => entry.Name.EndsWith(".onnx", StringComparison.OrdinalIgnoreCase)).ToList();
+                    var configs = archive.Entries.Where(entry => entry.Name.EndsWith(".onnx.json", StringComparison.OrdinalIgnoreCase)).ToList();
+                    var pocketFiles = archive.Entries.Where(entry => new[] { ".wav", ".mp3", ".safetensors" }.Contains(Path.GetExtension(entry.Name).ToLowerInvariant())).ToList();
+
+                    if (models.Count == 1 && configs.Count == 1 && pocketFiles.Count == 0 &&
+                        configs[0].Name.Equals(models[0].Name + ".json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!_enablePiperTTS)
+                            throw new InvalidDataException("Piper TTS engine is disabled.");
+
+                        var piperDir = Path.Combine(voiceDir, "piper");
+                        Directory.CreateDirectory(piperDir);
+                        var modelPath = Path.Combine(piperDir, name + ".onnx");
+                        var configPath = modelPath + ".json";
+                        if (File.Exists(modelPath) || File.Exists(configPath))
+                            throw new InvalidDataException("A Piper voice with this name already exists.");
+
+                        var stagingModel = modelPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                        var stagingConfig = configPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                        try
+                        {
+                            await using (var output = File.Create(stagingModel))
+                                await CopyZipEntryAsync(models[0], output, 250L * 1024 * 1024);
+                            await using (var output = File.Create(stagingConfig))
+                                await CopyZipEntryAsync(configs[0], output, 1024 * 1024);
+                            using (JsonDocument.Parse(await File.ReadAllBytesAsync(stagingConfig))) { }
+                            File.Move(stagingConfig, configPath);
+                            try { File.Move(stagingModel, modelPath); }
+                            catch { File.Delete(configPath); throw; }
+                        }
+                        finally
+                        {
+                            File.Delete(stagingModel);
+                            File.Delete(stagingConfig);
+                        }
+
+                        var piperKey = $"Piper_{name}";
+                        piperVoiceModels[piperKey] = modelPath;
+                        await textChannel.SendMessageAsync(new MessageProperties { Content = $"Voice uploaded! Use: `!tts changevoice {piperKey}`" });
+                        return;
+                    }
+
+                    if (models.Count != 0 || configs.Count != 0 || pocketFiles.Count != 1)
+                        throw new InvalidDataException("ZIP must contain one matching .onnx/.onnx.json pair or one .wav, .mp3, or .safetensors voice file.");
+
+                    if (!_enablePocketTTS)
+                        throw new InvalidDataException("PocketTTS engine is disabled.");
+                    ext = Path.GetExtension(pocketFiles[0].Name).ToLowerInvariant();
+                    using var extracted = new MemoryStream();
+                    var pocketMaxSizeMB = int.Parse(ConfigurationManager.AppSettings.Get("PocketTTS_MaxUploadSizeMB") ?? "10");
+                    await CopyZipEntryAsync(pocketFiles[0], extracted, (long)pocketMaxSizeMB * 1024 * 1024);
+                    data = extracted.ToArray();
+                }
+                else if (!_enablePocketTTS)
+                {
+                    throw new InvalidDataException("PocketTTS engine is disabled.");
                 }
 
                 var outputPath = Path.Combine(voiceDir, $"{name}.safetensors");
@@ -999,9 +1108,12 @@ namespace DiscordBotTTS
 
         public async Task RenameVoice(string oldName, string newName, ulong userId, TextChannel textChannel)
         {
-            if (!_enablePocketTTS)
+            bool piper = oldName.StartsWith("Piper_", StringComparison.OrdinalIgnoreCase);
+            if (piper) oldName = oldName.Substring(6);
+            if (newName.StartsWith("Piper_", StringComparison.OrdinalIgnoreCase)) newName = newName.Substring(6);
+            if (piper ? !_enablePiperTTS : !_enablePocketTTS)
             {
-                await textChannel.SendMessageAsync(new MessageProperties { Content = "PocketTTS engine is disabled." });
+                await textChannel.SendMessageAsync(new MessageProperties { Content = "Voice engine is disabled." });
                 return;
             }
 
@@ -1018,15 +1130,21 @@ namespace DiscordBotTTS
                 return;
             }
 
+            if (!Regex.IsMatch(oldName, @"^[A-Za-z0-9_-]{1,64}$") || !Regex.IsMatch(newName, @"^[A-Za-z0-9_-]{1,64}$"))
+            {
+                await textChannel.SendMessageAsync(new MessageProperties { Content = "Voice names must be 1-64 letters, numbers, underscores, or hyphens." });
+                return;
+            }
+
             // Check new name doesn't conflict with predefined voices
-            if (PocketPredefinedVoices.Contains(newName, StringComparer.OrdinalIgnoreCase))
+            if (!piper && PocketPredefinedVoices.Contains(newName, StringComparer.OrdinalIgnoreCase))
             {
                 await textChannel.SendMessageAsync(new MessageProperties { Content = $"Cannot use that name — it conflicts with a built-in voice: {newName}" });
                 return;
             }
 
-            var oldPath = Path.Combine(voiceDir, $"{oldName}.safetensors");
-            var newPath = Path.Combine(voiceDir, $"{newName}.safetensors");
+            var oldPath = Path.Combine(voiceDir, piper ? "piper" : "", $"{oldName}.{(piper ? "onnx" : "safetensors")}");
+            var newPath = Path.Combine(voiceDir, piper ? "piper" : "", $"{newName}.{(piper ? "onnx" : "safetensors")}");
 
             if (!File.Exists(oldPath))
             {
@@ -1034,7 +1152,7 @@ namespace DiscordBotTTS
                 return;
             }
 
-            if (File.Exists(newPath))
+            if (File.Exists(newPath) || (piper && File.Exists(newPath + ".json")))
             {
                 await textChannel.SendMessageAsync(new MessageProperties { Content = $"A voice named '{newName}' already exists." });
                 return;
@@ -1043,15 +1161,26 @@ namespace DiscordBotTTS
             try
             {
                 File.Move(oldPath, newPath);
-                pocketVoiceModels.Remove($"Pocket_{oldName}");
-                pocketVoiceModels[$"Pocket_{newName}"] = newPath;
-                SavePocketVoicesJson();
-                Log($"Voice renamed: Pocket_{oldName} → Pocket_{newName}");
+                if (piper)
+                {
+                    try { File.Move(oldPath + ".json", newPath + ".json"); }
+                    catch { File.Move(newPath, oldPath); throw; }
+                    piperVoiceModels.Remove($"Piper_{oldName}");
+                    piperVoiceModels[$"Piper_{newName}"] = newPath;
+                }
+                else
+                {
+                    pocketVoiceModels.Remove($"Pocket_{oldName}");
+                    pocketVoiceModels[$"Pocket_{newName}"] = newPath;
+                    SavePocketVoicesJson();
+                }
+                var prefix = piper ? "Piper" : "Pocket";
+                Log($"Voice renamed: {prefix}_{oldName} → {prefix}_{newName}");
 
                 await textChannel.SendMessageAsync(new MessageProperties
                 {
-                    Content = $"✅ Voice renamed from `Pocket_{oldName}` to `Pocket_{newName}`.\n" +
-                              $"⚠️ Users currently using `Pocket_{oldName}` will need to run `!tts changevoice Pocket_{newName}`."
+                    Content = $"✅ Voice renamed from `{prefix}_{oldName}` to `{prefix}_{newName}`.\n" +
+                              $"⚠️ Users currently using `{prefix}_{oldName}` will need to run `!tts changevoice {prefix}_{newName}`."
                 });
             }
             catch (Exception ex)
@@ -1063,9 +1192,11 @@ namespace DiscordBotTTS
 
         public async Task DeleteVoice(string name, ulong userId, TextChannel textChannel)
         {
-            if (!_enablePocketTTS)
+            bool piper = name.StartsWith("Piper_", StringComparison.OrdinalIgnoreCase);
+            if (piper) name = name.Substring(6);
+            if (piper ? !_enablePiperTTS : !_enablePocketTTS)
             {
-                await textChannel.SendMessageAsync(new MessageProperties { Content = "PocketTTS engine is disabled." });
+                await textChannel.SendMessageAsync(new MessageProperties { Content = "Voice engine is disabled." });
                 return;
             }
 
@@ -1076,7 +1207,7 @@ namespace DiscordBotTTS
             }
 
             // Prevent deleting predefined voices
-            if (PocketPredefinedVoices.Contains(name, StringComparer.OrdinalIgnoreCase))
+            if (!piper && PocketPredefinedVoices.Contains(name, StringComparer.OrdinalIgnoreCase))
             {
                 await textChannel.SendMessageAsync(new MessageProperties { Content = $"Cannot delete built-in voice: {name}" });
                 return;
@@ -1089,7 +1220,13 @@ namespace DiscordBotTTS
                 return;
             }
 
-            var filePath = Path.Combine(voiceDir, $"{name}.safetensors");
+            if (!Regex.IsMatch(name, @"^[A-Za-z0-9_-]{1,64}$"))
+            {
+                await textChannel.SendMessageAsync(new MessageProperties { Content = "Invalid voice name." });
+                return;
+            }
+
+            var filePath = Path.Combine(voiceDir, piper ? "piper" : "", $"{name}.{(piper ? "onnx" : "safetensors")}");
 
             if (!File.Exists(filePath))
             {
@@ -1099,14 +1236,20 @@ namespace DiscordBotTTS
 
             try
             {
+                if (piper) File.Delete(filePath + ".json");
                 File.Delete(filePath);
-                pocketVoiceModels.Remove($"Pocket_{name}");
-                SavePocketVoicesJson();
-                Log($"Voice deleted: Pocket_{name} ({filePath})");
+                if (piper) piperVoiceModels.Remove($"Piper_{name}");
+                else
+                {
+                    pocketVoiceModels.Remove($"Pocket_{name}");
+                    SavePocketVoicesJson();
+                }
+                var prefix = piper ? "Piper" : "Pocket";
+                Log($"Voice deleted: {prefix}_{name} ({filePath})");
 
                 await textChannel.SendMessageAsync(new MessageProperties
                 {
-                    Content = $"✅ Voice `Pocket_{name}` deleted.\n" +
+                    Content = $"✅ Voice `{prefix}_{name}` deleted.\n" +
                               $"⚠️ Users currently using this voice will need to change to a different voice."
                 });
             }
@@ -1119,33 +1262,36 @@ namespace DiscordBotTTS
 
         public async Task ListCustomVoices(TextChannel textChannel)
         {
-            if (!_enablePocketTTS)
+            if (!_enablePocketTTS && !_enablePiperTTS)
             {
-                await textChannel.SendMessageAsync(new MessageProperties { Content = "PocketTTS engine is disabled." });
+                await textChannel.SendMessageAsync(new MessageProperties { Content = "Custom voice engines are disabled." });
                 return;
             }
 
             var voiceDir = ConfigurationManager.AppSettings.Get("PocketTTS_VoiceDirectory") ?? "";
             var customVoices = new List<string>();
 
-            if (!string.IsNullOrEmpty(voiceDir) && Directory.Exists(voiceDir))
+            if (_enablePocketTTS && !string.IsNullOrEmpty(voiceDir) && Directory.Exists(voiceDir))
             {
                 foreach (var file in Directory.GetFiles(voiceDir, "*.safetensors"))
                 {
-                    customVoices.Add(Path.GetFileNameWithoutExtension(file));
+                    customVoices.Add($"Pocket_{Path.GetFileNameWithoutExtension(file)}");
                 }
             }
 
+            if (_enablePiperTTS)
+                customVoices.AddRange(piperVoiceModels.Keys);
+
             if (customVoices.Count == 0)
             {
-                await textChannel.SendMessageAsync(new MessageProperties { Content = "No custom PocketTTS voices found.\nUse `!tts uploadvoice <name>` with an attached .wav/.mp3/.safetensors file to add one." });
+                await textChannel.SendMessageAsync(new MessageProperties { Content = "No custom voices found. Use `!tts uploadvoice <name>` with an attached .wav, .mp3, .safetensors, or .zip file to add one." });
                 return;
             }
 
-            var list = string.Join("\n", customVoices.Select(v => $"• Pocket_{v}"));
+            var list = string.Join("\n", customVoices.Select(v => $"• {v}"));
             await textChannel.SendMessageAsync(new MessageProperties
             {
-                Content = $"**Custom PocketTTS Voices ({customVoices.Count}):**\n{list}\n\n" +
+                Content = $"**Custom Voices ({customVoices.Count}):**\n{list}\n\n" +
                           $"Voice directory: `{voiceDir}`"
             });
         }
@@ -1274,7 +1420,27 @@ namespace DiscordBotTTS
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Voice client created, starting connection...");
                 
                 // Connect to voice
-                await voiceClient.StartAsync();
+                var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                ValueTask OnReady()
+                {
+                    ready.TrySetResult();
+                    return ValueTask.CompletedTask;
+                }
+                voiceClient.Ready += OnReady;
+                try
+                {
+                    await voiceClient.StartAsync();
+                    await ready.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                }
+                catch
+                {
+                    voiceClient.Dispose();
+                    throw;
+                }
+                finally
+                {
+                    voiceClient.Ready -= OnReady;
+                }
                 
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Voice client connected, entering speaking state...");
                 
@@ -1371,7 +1537,8 @@ namespace DiscordBotTTS
                 saver = Saver();
             }
 
-            IdtoChannel.TryAdd(guildId, textChannel);
+            if (textChannel != null)
+                IdtoChannel.TryAdd(guildId, textChannel);
             //await SendAsync(channel.Id,"Hello world");
             //await SendAsync(channel.Id,"Testing second");
         }
@@ -1385,6 +1552,61 @@ namespace DiscordBotTTS
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
             });
+        }
+
+        private async Task<bool> StreamPiperTTSAudio(string text, string voice, MemoryStream destination)
+        {
+            if (!piperVoiceModels.TryGetValue(voice, out var modelPath) || !File.Exists(modelPath) || !File.Exists(modelPath + ".json"))
+            {
+                Log($"Piper voice is unavailable: {voice}", "Error");
+                return false;
+            }
+
+            var wavPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".wav");
+            try
+            {
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = ConfigurationManager.AppSettings.Get("PiperTTS_Python") ?? "python",
+                    UseShellExecute = false,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+                foreach (var argument in new[] { "-m", "piper", "-m", modelPath, "-f", wavPath, "--", text })
+                    startInfo.ArgumentList.Add(argument);
+
+                using var piper = Process.Start(startInfo) ?? throw new IOException("Failed to start Piper.");
+                var errorTask = piper.StandardError.ReadToEndAsync();
+                try
+                {
+                    await piper.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(2));
+                }
+                catch (TimeoutException)
+                {
+                    piper.Kill(entireProcessTree: true);
+                    throw;
+                }
+
+                var error = await errorTask;
+                if (piper.ExitCode != 0 || !File.Exists(wavPath))
+                    throw new IOException($"Piper synthesis failed: {error}");
+
+                using var ffmpeg = CreateStream(wavPath);
+                await ffmpeg.StandardOutput.BaseStream.CopyToAsync(destination);
+                await ffmpeg.WaitForExitAsync();
+                if (ffmpeg.ExitCode != 0 || destination.Length == 0)
+                    throw new IOException("Piper audio conversion failed.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log($"Piper TTS error: {ex.Message}", "Error");
+                return false;
+            }
+            finally
+            {
+                if (File.Exists(wavPath)) File.Delete(wavPath);
+            }
         }
 
         private async Task<(Process process, string path)> CreateTTSFile(string cleanmsg, string voice)
@@ -1557,7 +1779,15 @@ namespace DiscordBotTTS
 
             using (var _ms = new MemoryStream())
             {
-                if (voice.StartsWith("Pocket", StringComparison.OrdinalIgnoreCase))
+                if (voice.StartsWith("Piper_", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!_enablePiperTTS || !await StreamPiperTTSAudio(cleanmsg, voice, _ms))
+                    {
+                        if (textChannel != null) await textChannel.SendMessageAsync(new MessageProperties { Content = $"Piper TTS could not generate audio for: {cleanmsg}" });
+                        return;
+                    }
+                }
+                else if (voice.StartsWith("Pocket", StringComparison.OrdinalIgnoreCase))
                 {
                     if (!_enablePocketTTS)
                     {
@@ -1624,6 +1854,13 @@ namespace DiscordBotTTS
                 // ── Prepare audio data for routing ──
                 // Snapshot the PCM buffer once; both Discord and Mumble read from it.
                 var pcmBytes = _ms.ToArray();
+                if (pcmBytes.Length == 0 || pcmBytes.All(sample => sample == 0))
+                {
+                    Log($"TTS produced no audible PCM for {user}:{voice}:{msg}", "Warning");
+                    if (textChannel != null)
+                        await textChannel.SendMessageAsync(new MessageProperties { Content = "TTS produced no audio; nothing was sent." });
+                    return;
+                }
 
                 // Build tasks for parallel routing
                 var routingTasks = new List<Task>();
@@ -1633,58 +1870,75 @@ namespace DiscordBotTTS
                 {
                     routingTasks.Add(Task.Run(async () =>
                     {
-                        sem.Wait();
+                        var sendLock = discordSendLocks.GetOrAdd(guildId, _ => new SemaphoreSlim(1, 1));
+                        await sendLock.WaitAsync();
                         try
                         {
-                            Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Streaming TTS audio to Discord voice channel: {cleanmsg}");
-
-                            // Write directly to the shared, persistent Opus encode stream
-                            // (created once in JoinChannel). Flush after each clip but never
-                            // dispose it here — disposal is handled in LeaveChannel.
-                            using (var discordMs = new MemoryStream(pcmBytes))
+                            for (int attempt = 0; attempt < 2; attempt++)
                             {
-                                await discordMs.CopyToAsync(outputStream);
-                                await outputStream.FlushAsync();
-                            }
+                                if (!map.TryGetValue(guildId, out var connection))
+                                    break;
 
-                            Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Discord TTS audio streaming completed successfully");
-
-                            if (restClient != null && textMsg != null)
-                            {
+                                var (currentClient, currentChannel, currentStream, currentSem) = connection;
+                                bool writeStarted = false;
                                 try
                                 {
-                                    await restClient.AddMessageReactionAsync(textMsg.ChannelId, textMsg.Id, "✅");
+                                    await currentSem.WaitAsync();
+                                    try
+                                    {
+                                        if (currentClient.Status != WebSocketStatus.Ready)
+                                            throw new IOException($"Discord voice socket is {currentClient.Status}.");
+
+                                        var currentState = await _gatewayClient.Rest.GetCurrentGuildUserVoiceStateAsync(guildId);
+                                        if (currentState.ChannelId != currentChannel.Id)
+                                            throw new IOException($"Discord voice state is in channel {currentState.ChannelId?.ToString() ?? "none"}, expected {currentChannel.Id}.");
+
+                                        writeStarted = true;
+                                        using var discordMs = new MemoryStream(pcmBytes);
+                                        await discordMs.CopyToAsync(currentStream);
+                                        await currentStream.FlushAsync();
+                                    }
+                                    finally
+                                    {
+                                        currentSem.Release();
+                                    }
+
+                                    if (restClient != null && textMsg != null)
+                                    {
+                                        try { await restClient.AddMessageReactionAsync(textMsg.ChannelId, textMsg.Id, "📤"); }
+                                        catch (Exception ex) { Log($"Failed to add reaction: {ex.Message}", "Warning"); }
+                                    }
+
+                                    Log($"TTS audio submitted to Discord voice: {user}:{currentChannel.Name}:{voice}:{msg}");
+                                    return;
                                 }
                                 catch (Exception ex)
                                 {
-                                    Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Failed to add reaction: {ex.Message}");
+                                    Log($"Discord voice send attempt {attempt + 1} failed: {ex}", "Error");
                                 }
+
+                                if (attempt == 0 && !writeStarted)
+                                {
+                                    if (map.TryGetValue(guildId, out var latest) && ReferenceEquals(latest.Item1, currentClient))
+                                    {
+                                        Log($"Reconnecting stale Discord voice for guild {guildId}", "Warning");
+                                        await JoinChannel(currentChannel, null, guildId, _gatewayClient);
+                                    }
+                                    continue;
+                                }
+
+                                if (map.TryGetValue(guildId, out var failed) && ReferenceEquals(failed.Item1, currentClient))
+                                    await LeaveChannel(currentChannel, null, guildId);
+                                break;
                             }
 
-                            Log($"TTS sent to Discord: {user}:{voiceChannel?.Name}:{voice}:{msg}", "Info");
-                        }
-                        catch (Exception e)
-                        {
-                            Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Error streaming TTS audio to Discord: {e.Message}");
+                            Log($"{user}:{voiceChannel?.Name}:{voice}:{msg} FAILED TO SEND (Discord)", "Error");
                             if (textChannel != null)
-                            {
-                                await textChannel.SendMessageAsync(new MessageProperties { Content = $"{user}:{voiceChannel?.Name}:{voice}:{msg} FAILED TO SEND (Discord)" });
-                            }
-                            Log($"{user}:{voiceChannel?.Name}:{voice}:{msg} FAILED TO SEND", "Error");
-                            Log(e.ToString(), "Error");
-                            try
-                            {
-                                if (textChannel != null) await textChannel.SendMessageAsync(new MessageProperties { Content = "Leaving Discord voice channel due to failure." });
-                                await LeaveChannel(voiceChannel, textChannel, guildId);
-                            }
-                            catch
-                            {
-                                if (textChannel != null) await textChannel.SendMessageAsync(new MessageProperties { Content = "Failed to leave voice channel." });
-                            }
+                                await textChannel.SendMessageAsync(new MessageProperties { Content = $"{user}:{voiceChannel?.Name}:{voice}:{msg} FAILED TO SEND (Discord). Use `!tts join` to reconnect." });
                         }
                         finally
                         {
-                            sem.Release(1);
+                            sendLock.Release();
                         }
                     }));
                 }
@@ -2027,7 +2281,7 @@ namespace DiscordBotTTS
                     "`!tts changerate <-10 to 10>` - Change speech rate (10 is fastest)\n" +
                     "`!tts changeserver` - Change server\n" +
                     "`!tts voices` - List all available voices\n" +
-                    "`!tts uploadvoice <name> [options]` - Upload a custom PocketTTS voice (attach .wav/.mp3/.safetensors)\n" +
+                    "`!tts uploadvoice <name> [options]` - Upload a PocketTTS voice or Piper ZIP (.wav/.mp3/.safetensors/.zip)\n" +
                     "  Options: `--truncate` `--lsd-decode-steps <n>` `--temperature <f>`\n" +
                     "           `--noise-clamp <f>` `--eos-threshold <f>` `--frames-after-eos <n>`\n" +
                     "`!tts renamevoice <old> <new>` - Rename a custom PocketTTS voice\n" +
@@ -2039,7 +2293,8 @@ namespace DiscordBotTTS
                     "**Available Voice Types:**\n" +
                     "• System voices (e.g., Microsoft David Desktop)\n" +
                     "• Coqui TTS voices (prefix `CoQui`, e.g., CoQui_female_1)\n" +
-                    "• PocketTTS voices (prefix `Pocket`, e.g., Pocket_alba, Pocket_marius)\n\n" +
+                    "• PocketTTS voices (prefix `Pocket`, e.g., Pocket_alba, Pocket_marius)\n" +
+                    "• Piper voices (prefix `Piper_`, e.g., Piper_lessac)\n\n" +
                     "**TTS Destinations:** `discord` (default), `mumble`, or `both`\n\n" +
                     "Slash commands (/) are also supported!"
             });
@@ -2244,6 +2499,9 @@ namespace DiscordBotTTS
         public string CheckVoice(string voice)
         {
             voice = voice.Trim();
+
+            if (voice.StartsWith("Piper_", StringComparison.OrdinalIgnoreCase))
+                return _enablePiperTTS ? piperVoiceModels.Keys.FirstOrDefault(key => key.Equals(voice, StringComparison.OrdinalIgnoreCase)) ?? "" : "";
             
             // Check for PocketTTS voices — any voice starting with "Pocket" prefix
             if (voice.StartsWith("Pocket", StringComparison.OrdinalIgnoreCase))
@@ -2332,6 +2590,9 @@ namespace DiscordBotTTS
         {
             var sections = new List<string>();
 
+            if (_enablePiperTTS && piperVoiceModels.Count > 0)
+                sections.Add($"**Piper TTS Voices:**\n{string.Join("\n", piperVoiceModels.Keys.Select(key => $"• {key}"))}");
+
             // System.Speech voices
             if (_enableSystemSpeech)
             {
@@ -2375,7 +2636,7 @@ namespace DiscordBotTTS
                     pocketSection += $"_Custom:_\n{string.Join("\n", custom)}\n";
                 if (predefined.Count == 0 && custom.Count == 0)
                     pocketSection += "• No PocketTTS voices available\n";
-                pocketSection += "\nUpload custom voices with `!tts uploadvoice <name>` (attach .wav/.mp3/.safetensors)";
+                pocketSection += "\nUpload custom voices with `!tts uploadvoice <name>` (attach .wav/.mp3/.safetensors or .zip)";
 
                 sections.Add(pocketSection);
             }

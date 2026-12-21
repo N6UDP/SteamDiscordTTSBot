@@ -17,10 +17,10 @@ This directory contains a shared memory bank system for AI assistants (GitHub Co
 **Platform**: Windows (requires System.Speech / SAPI)
 
 ## Key Technologies
-- **Discord Framework**: NetCord (v1.0.0-beta.8) — gateway, REST, voice
+- **Discord Framework**: NetCord (v1.0.0-beta.28) — gateway, REST, voice
 - **Mumble Framework**: MumbleSharp — Mumble voice protocol client (local source with sequence fix, project reference from `../MumbleSharp/MumbleSharp/MumbleSharp.csproj`)
 - **Steam Integration**: SteamKit2 (v3.4.0) — login, friends, message receiving
-- **TTS Engines**: System.Speech (Windows SAPI) + Coqui TTS (exe or server mode) + PocketTTS (Kyutai Labs, server mode)
+- **TTS Engines**: System.Speech (Windows SAPI) + Coqui TTS (exe or server mode) + PocketTTS (Kyutai Labs, server mode) + Piper (Python CLI)
 - **Config**: System.Configuration.ConfigurationManager with `App.config` XML
 - **Serialization**: System.Text.Json (built-in) for user preferences and voice mappings
 - **Target Framework**: net10.0-windows
@@ -258,6 +258,10 @@ dotnet run
 - Process cleanup: always use `Kill(entireProcessTree: true)` for TTS server processes (uvx/coqui spawn child Python processes); `KillProcessOnPort()` provides fallback cleanup via netstat
 
 ## Recent Changes
+
+- **2026-10-02**: Added `Piper_` TTS via `python -m piper` and ffmpeg; ZIP uploads accept exactly one matched `.onnx`/`.onnx.json` pair or one PocketTTS `.wav`/`.mp3`/`.safetensors` file. Piper files are stored under `PocketTTS_VoiceDirectory/piper` and rediscovered on startup; rename/delete/list support Piper voices. Downloads and decompression are bounded, entry counts capped, upload names restricted. `EnablePiperTTS`, `PiperTTS_Python`, and `PiperTTS_MaxUploadSizeMB` are documented in the example config. Piper CLI was not installed locally for a live synthesis check.
+
+- **2026-10-02**: Retained net10.0-windows LTS; upgraded NetCord/Services to beta.28 and System.Speech/ConfigurationManager to 10.0.12. Join waits for voice Ready. Before Discord send, checks Ready and REST current voice channel; pre-send failures reconnect once and retry the generated PCM, serialized per guild. Mid-stream failures are not replayed. Empty/silent PCM no longer gets a reaction. Discord 📤 means transport submission, not confirmed playback.
 
 - **2026-06-26**: Fixed Steam login broken by Valve deprecating legacy username/password `LogOn` for non-web clients. `Steam.cs` now uses the modern token flow: `steamClient.Authentication.BeginAuthSessionViaCredentialsAsync` → `PollingWaitForResultAsync()` → `LogOn` with the returned `RefreshToken`. Steam Guard codes are sourced from Discord via `SteamGuardBridge.cs` (`DiscordAuthenticator : IAuthenticator`): on first login the bot posts a prompt to the channel in `SteamGuard_DiscordChannelId` and the operator replies with the emailed code (also logged to console as fallback). Tokens + guard data are cached in `steamauth.json` (atomic write + timestamped `.bak`, gitignored via `*.json`) so restarts skip the prompt; an expired stored token is detected in `OnLoggedOn` (`usingStoredToken`), cleared (keeping guard data), and falls back to full credential auth. `OnConnected` is `async void` and uses a per-attempt generation guard (`var thisClient = steamClient` + `ReferenceEquals` re-checks) so a stale auth flow from a dropped connection can't tear down or mis-`LogOn` a newer connection. New config key `SteamGuard_DiscordChannelId` (App.config + App.config.example). `InvalidPassword` (credential path) and `AccountLogonDenied` are permanent non-retryable failures.
 

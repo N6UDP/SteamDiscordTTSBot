@@ -189,10 +189,10 @@ namespace DiscordBotTTS
                 {
                     new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "message", "The message to speak") { Required = true }
                 })},
-                {"uploadvoice", ("Upload a custom PocketTTS voice (.wav file)", new List<ApplicationCommandOptionProperties>
+                {"uploadvoice", ("Upload a PocketTTS or Piper voice", new List<ApplicationCommandOptionProperties>
                 {
                     new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "name", "Name for the custom voice") { Required = true },
-                    new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Attachment, "file", "A .wav voice sample file") { Required = true },
+                    new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Attachment, "file", "A .wav, .mp3, .safetensors, or .zip voice file") { Required = true },
                     new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Boolean, "truncate", "Truncate long audio") { Required = false },
                     new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Integer, "lsd_decode_steps", "Number of generation steps") { Required = false },
                     new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "temperature", "Temperature for generation") { Required = false },
@@ -200,16 +200,16 @@ namespace DiscordBotTTS
                     new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "eos_threshold", "EOS threshold") { Required = false },
                     new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Integer, "frames_after_eos", "Frames to generate after EOS") { Required = false },
                 })},
-                {"renamevoice", ("Rename a custom PocketTTS voice", new List<ApplicationCommandOptionProperties>
+                {"renamevoice", ("Rename a custom voice", new List<ApplicationCommandOptionProperties>
                 {
                     new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "oldname", "Current voice name") { Required = true },
                     new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "newname", "New voice name") { Required = true }
                 })},
-                {"deletevoice", ("Delete a custom PocketTTS voice", new List<ApplicationCommandOptionProperties>
+                {"deletevoice", ("Delete a custom voice", new List<ApplicationCommandOptionProperties>
                 {
                     new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "name", "Voice name to delete") { Required = true }
                 })},
-                {"customvoices", ("List all custom PocketTTS voices", new List<ApplicationCommandOptionProperties>())},
+                {"customvoices", ("List all custom voices", new List<ApplicationCommandOptionProperties>())},
                 {"destination", ("Change where TTS audio is sent (discord/mumble/both)", new List<ApplicationCommandOptionProperties>
                 {
                     new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "target", "Destination: discord, mumble, or both") { Required = true }

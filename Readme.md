@@ -7,7 +7,7 @@ This works if you are me or have a fair bit of know-how.
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (Windows, x64)
 - A Discord bot account with a valid token
 - A Steam account for message bridging
-- ffmpeg (for Coqui TTS audio conversion, optional)
+- ffmpeg (for Coqui and Piper audio conversion)
 - Native dependencies for NetCord voice support (DAVE protocol): `libdave.dll`, `opus.dll`, `libopus.dll`, `libsodium.dll` — see [NetCord: Installing Native Dependencies](https://github.com/NetCordDev/NetCord/blob/alpha/Documentation/guides/basic-concepts/installing-native-dependencies.md)
 
 ## Setup
@@ -38,7 +38,7 @@ dotnet run
 * `!tts changerate <-10 to 10>` — Change speech rate (10 is fastest)
 * `!tts changeserver` — Change server
 * `!tts voices` — List all available voices
-* `!tts uploadvoice <name> [options]` — Upload a custom PocketTTS voice (attach .wav/.mp3/.safetensors)
+* `!tts uploadvoice <name> [options]` — Upload a custom PocketTTS voice (.wav/.mp3/.safetensors) or a ZIP containing one voice
   * Options: `--truncate` `--lsd-decode-steps <n>` `--temperature <f>` `--noise-clamp <f>` `--eos-threshold <f>` `--frames-after-eos <n>`
 * `!tts renamevoice <old> <new>` — Rename a custom PocketTTS voice
 * `!tts deletevoice <name>` — Delete a custom PocketTTS voice
@@ -56,6 +56,11 @@ All commands are also available as slash commands (e.g., `/link`, `/join`, `/cha
 * **System Voices** — Windows SAPI voices (e.g., Microsoft David Desktop, Microsoft Zira Desktop)
 * **Coqui TTS Voices** — Prefix `CoQui` (e.g., CoQui_female_1, CoQui_male_1)
 * **PocketTTS Voices** — Prefix `Pocket` (e.g., Pocket_alba, Pocket_marius)
+* **Piper Voices** — Prefix `Piper_` (e.g., Piper_lessac)
+
+To enable Piper, run `python -m pip install piper-tts` in the Python environment selected by `PiperTTS_Python` in the example configuration, and configure `ffmpeg`. Upload a ZIP containing a matching `model.onnx` and `model.onnx.json` with `!tts uploadvoice lessac`; the result is `Piper_lessac`. The ZIP may include unrelated metadata, but must contain only one voice. ZIPs containing a single .wav, .mp3, or .safetensors file also use the existing PocketTTS upload path. Uploads use the existing voice-upload allowlist; Piper files live in the `piper` subfolder of the configured voice directory and are rediscovered on startup. Rename or delete them with the `Piper_` prefix.
+
+For Discord, 📤 means the bot submitted audio to the voice transport, not that a listener confirmed playback. Before sending, the bot checks that its voice socket is ready and its current Discord voice state matches the requested channel. If this check fails, it reconnects once and retries the same audio. A mid-stream failure is not retried, since part of the audio may already have been sent.
 
 ### TTS Destinations
 

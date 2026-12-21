@@ -432,7 +432,7 @@ namespace DiscordBotTTS
             {
                 await textChannel.SendMessageAsync(new MessageProperties
                 {
-                    Content = "Usage: `!tts uploadvoice <name>` (attach a .wav/.mp3/.safetensors file)\n" +
+                    Content = "Usage: `!tts uploadvoice <name>` (attach .wav/.mp3/.safetensors or a .zip with one voice)\n" +
                               "Optional flags: `--truncate` `--lsd-decode-steps <n>` " +
                               "`--temperature <f>` `--noise-clamp <f>` `--eos-threshold <f>` `--frames-after-eos <n>`"
                 });

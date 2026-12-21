@@ -81,6 +81,13 @@
         
         <!-- Maximum file size for voice uploads in MB -->
         <add key="PocketTTS_MaxUploadSizeMB" value="10" />
+
+        <!-- Piper uses python -m piper; install piper-tts in that Python environment.
+             Upload one matching model.onnx + model.onnx.json in a ZIP. Stored in the piper
+             subdirectory of PocketTTS_VoiceDirectory. Uses PocketTTS_VoiceUploadAllowlist. -->
+        <add key="EnablePiperTTS" value="true" />
+        <add key="PiperTTS_Python" value="python" />
+        <add key="PiperTTS_MaxUploadSizeMB" value="100" />
         
         <!-- HuggingFace Token for downloading models and voice cloning access -->
         <add key="HuggingFace_Token" value="" />
