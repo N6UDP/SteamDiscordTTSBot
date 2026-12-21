@@ -1,6 +1,7 @@
 ﻿using NetCord;
 using NetCord.Gateway;
 using NetCord.Gateway.Voice;
+using NetCord.Logging;
 using NetCord.Rest;
 using System;
 using System.Threading.Tasks;
@@ -1391,20 +1392,20 @@ namespace DiscordBotTTS
         }
 
         // The command's Run Mode MUST be set to RunMode.Async, otherwise, being connected to a voice channel will block the gateway thread.
-        public async Task JoinChannel(object channel = null, TextChannel textChannel = null, ulong guildId = 0, GatewayClient gatewayClient = null)
+        public async Task<bool> JoinChannel(object channel = null, TextChannel textChannel = null, ulong guildId = 0, GatewayClient gatewayClient = null)
         {
             // Validate inputs
             if (channel == null && textChannel != null)
             {
                 await textChannel.SendMessageAsync(new MessageProperties { Content = "User must be in a voice channel, or a voice channel must be passed as an argument." });
-                return;
+                return false;
             }
 
             if (gatewayClient == null)
             {
                 if (textChannel != null)
                     await textChannel.SendMessageAsync(new MessageProperties { Content = "Gateway client is required for voice connection." });
-                return;
+                return false;
             }
 
             // Cast to proper voice channel type
@@ -1412,7 +1413,7 @@ namespace DiscordBotTTS
             {
                 if (textChannel != null)
                     await textChannel.SendMessageAsync(new MessageProperties { Content = "Invalid voice channel provided." });
-                return;
+                return false;
             }
 
             // For the next step with transmitting audio, you would want to pass this Audio Client in to a service.
@@ -1426,7 +1427,19 @@ namespace DiscordBotTTS
                 // Create NetCord voice connection
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Attempting to join voice channel: {voiceChannel.Name} (ID: {voiceChannel.Id})");
 
-                var voiceClient = await gatewayClient.JoinVoiceChannelAsync(guildId, voiceChannel.Id);
+                var voiceDebug = !bool.TryParse(ConfigurationManager.AppSettings.Get("DiscordVoiceDebug") ?? "true", out var parsedVoiceDebug) || parsedVoiceDebug;
+                var voiceJoinTimeout = int.TryParse(ConfigurationManager.AppSettings.Get("DiscordVoiceJoinTimeout"), out var parsedJoinTimeout) ? parsedJoinTimeout : 20;
+                var voiceDiscoveryTimeout = int.TryParse(ConfigurationManager.AppSettings.Get("DiscordVoiceDiscoveryTimeout"), out var parsedDiscoveryTimeout) ? parsedDiscoveryTimeout : 15;
+                var voiceConfiguration = new VoiceClientConfiguration
+                {
+                    Logger = voiceDebug ? new ConsoleLogger(LogLevel.Debug) : null,
+                    ExternalSocketAddressDiscoveryTimeout = TimeSpan.FromSeconds(voiceDiscoveryTimeout),
+                };
+                var voiceClient = await gatewayClient.JoinVoiceChannelAsync(
+                    guildId,
+                    voiceChannel.Id,
+                    voiceConfiguration,
+                    timeout: TimeSpan.FromSeconds(voiceJoinTimeout));
 
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Voice client created, starting connection...");
 
@@ -1441,7 +1454,8 @@ namespace DiscordBotTTS
                 try
                 {
                     await voiceClient.StartAsync();
-                    await ready.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                    if (voiceClient.Status != WebSocketStatus.Ready)
+                        await ready.Task.WaitAsync(TimeSpan.FromSeconds(voiceDiscoveryTimeout + 15));
                 }
                 catch
                 {
@@ -1482,11 +1496,14 @@ namespace DiscordBotTTS
             catch (Exception ex)
             {
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Error connecting to voice channel: {ex.Message}");
+                try { await gatewayClient.UpdateVoiceStateAsync(new VoiceStateProperties(guildId, null)); }
+                catch (Exception disconnectEx) { Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Failed to clear voice state after join failure: {disconnectEx.Message}"); }
+
                 if (textChannel != null)
                 {
                     await textChannel.SendMessageAsync(new MessageProperties { Content = $"Failed to connect to voice channel: {ex.Message}" });
                 }
-                return;
+                return false;
             }
 
             if (dq == null)
@@ -1552,6 +1569,7 @@ namespace DiscordBotTTS
                 IdtoChannel.TryAdd(guildId, textChannel);
             //await SendAsync(channel.Id,"Hello world");
             //await SendAsync(channel.Id,"Testing second");
+            return true;
         }
 
         private Process CreateStream(string path)

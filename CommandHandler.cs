@@ -353,16 +353,10 @@ namespace DiscordBotTTS
                     }
                 }
 
-                // Call the TTS module join method
-                await _ttsModule.JoinChannel(targetVoiceChannel, textChannel, guildId, _client);
+                if (!await _ttsModule.JoinChannel(targetVoiceChannel, textChannel, guildId, _client))
+                    return;
 
-                // Send success message
-                string message_text = targetVoiceChannel != null
-                    ? $"Joined voice channel: {channelInfo}"
-                    : "Attempted to join voice channel";
-
-                await textChannel.SendMessageAsync(new MessageProperties { Content = message_text });
-
+                await textChannel.SendMessageAsync(new MessageProperties { Content = $"Joined voice channel: {channelInfo}" });
                 Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - Join command completed for channel: {channelInfo}");
             }
             catch (Exception ex)

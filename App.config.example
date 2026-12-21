@@ -13,6 +13,10 @@
         <add key="SteamGuard_DiscordChannelId" value="" />
         <!-- This allows old style !tts commands etc -->
         <add key="EnableMessageContent" value="true" />
+        <!-- Discord voice connection diagnostics and UDP discovery timeouts (seconds). -->
+        <add key="DiscordVoiceDebug" value="true" />
+        <add key="DiscordVoiceJoinTimeout" value="20" />
+        <add key="DiscordVoiceDiscoveryTimeout" value="15" />
         <!-- Optional experimental coqui tts support -->
         <add key="ffmpeg" value="C:\tts\Scripts\ffmpeg.exe" />
 
