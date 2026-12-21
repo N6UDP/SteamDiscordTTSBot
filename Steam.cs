@@ -164,7 +164,10 @@ namespace DiscordBotTTS
                     try
                     {
                         // create our steamclient instance
-                        var configuration = SteamConfiguration.Create(b => b.WithProtocolTypes(ProtocolTypes.Tcp));
+                        // SteamKit2 4.0.0-Beta.3 requests default WebSocket CM records,
+                        // but the TCP-only filter rejects them. Use WebSocket until a release
+                        // containing SteamRE/SteamKit 3fd5b41 is available.
+                        var configuration = SteamConfiguration.Create(b => b.WithProtocolTypes(ProtocolTypes.WebSocket));
                         steamClient = new SteamClient(configuration);
                         // create the callback manager which will route callbacks to function calls
                         manager = new CallbackManager(steamClient);
