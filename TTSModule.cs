@@ -351,7 +351,8 @@ namespace DiscordBotTTS
             if (!await EnsurePocketServerStarted())
                 return;
 
-            await WaitForPocketServerReady();
+            if (!await WaitForPocketServerReady())
+                return;
 
             // Discover voices
             DiscoverPocketVoices();
@@ -579,7 +580,7 @@ namespace DiscordBotTTS
             }
         }
 
-        private static async Task WaitForPocketServerReady()
+        private static async Task<bool> WaitForPocketServerReady()
         {
             var host = ConfigurationManager.AppSettings.Get("PocketTTS_ServerHost") ?? "localhost";
             var port = ConfigurationManager.AppSettings.Get("PocketTTS_ServerPort") ?? "8000";
@@ -595,7 +596,7 @@ namespace DiscordBotTTS
                 {
                     Log($"PocketTTS process exited before becoming ready (exit code {_pocketServerProcess.ExitCode}). Review the STDERR lines above.", "Error");
                     _pocketServerStarted = false;
-                    return;
+                    return false;
                 }
 
                 try
@@ -604,7 +605,7 @@ namespace DiscordBotTTS
                     if (response.IsSuccessStatusCode)
                     {
                         Log($"PocketTTS server is ready! (took {attempt * retryInterval}s)");
-                        return;
+                        return true;
                     }
                     else
                     {
@@ -620,6 +621,7 @@ namespace DiscordBotTTS
             }
 
             Log($"PocketTTS server did not become ready within {startupTimeout}s timeout", "Warning");
+            return false;
         }
 
         public static void CleanupPocketTTSServer()
