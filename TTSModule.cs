@@ -512,12 +512,12 @@ namespace DiscordBotTTS
                     if (executable.Equals("uvx", StringComparison.OrdinalIgnoreCase))
                     {
                         fileName = uvxPath;
-                        arguments = $"--with soundfile --from {gitUrl} pocket-tts serve --host {host} --port {port} --voice {defaultVoice}{localPathsFlag}{deviceFlag}";
+                        arguments = $"--with soundfile --from {gitUrl} pocket-tts serve --host {host} --port {port} --default-voice {defaultVoice}{localPathsFlag}{deviceFlag}";
                     }
                     else if (executable.Equals("pocket-tts", StringComparison.OrdinalIgnoreCase))
                     {
                         fileName = pocketTtsPath;
-                        arguments = $"serve --host {host} --port {port} --voice {defaultVoice}{localPathsFlag}{deviceFlag}";
+                        arguments = $"serve --host {host} --port {port} --default-voice {defaultVoice}{localPathsFlag}{deviceFlag}";
                     }
                     else
                     {
