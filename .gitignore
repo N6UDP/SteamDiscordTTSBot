@@ -8,6 +8,7 @@ App.config
 *.bak
 *.json
 !global.json
+.dotnet/
 
 # User-specific files
 *.rsuser

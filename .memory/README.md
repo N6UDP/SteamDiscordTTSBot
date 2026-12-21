@@ -13,7 +13,7 @@ This directory contains a shared memory bank system for AI assistants (GitHub Co
 **Name**: DiscordBotTTS (repo: SteamDiscordTTSBot)  
 **Type**: Discord Bot — bridges Steam chat messages to Discord voice channels via TTS  
 **Status**: Fully functional, actively maintained  
-**Language**: C# (.NET 11)
+**Language**: C# (.NET 10 LTS)
 **Platform**: Windows (requires System.Speech / SAPI)
 
 ## Key Technologies
@@ -23,7 +23,7 @@ This directory contains a shared memory bank system for AI assistants (GitHub Co
 - **TTS Engines**: System.Speech (Windows SAPI) + Coqui TTS (exe or server mode) + PocketTTS (Kyutai Labs, server mode) + Piper (Python CLI)
 - **Config**: System.Configuration.ConfigurationManager with `App.config` XML
 - **Serialization**: System.Text.Json (built-in) for user preferences and voice mappings
-- **Target Framework**: net11.0-windows
+- **Target Framework**: net10.0-windows
 
 ## Project Structure
 ```
@@ -39,7 +39,7 @@ DiscordBotTTS/
 ├── userprefs.json         # Persisted user preferences (voice, rate, Steam ID, guild, TTSDestination)
 ├── pocketvoices.json      # Persisted custom PocketTTS voice mappings (name → file path)
 ├── steamid.json           # Persisted Steam ID → Discord ID mapping
-├── DiscordBotTTS.csproj   # Project file (.NET 11, x64, self-contained publish)
+├── DiscordBotTTS.csproj   # Project file (.NET 10 LTS, x64, self-contained publish)
 ├── .github/
 │   └── copilot-instructions.md  # GitHub Copilot instructions (architecture, conventions)
 ├── .roo/
@@ -259,7 +259,7 @@ dotnet run
 
 ## Recent Changes
 
-- **2026-12-20**: Upgraded to .NET 11 / `net11.0-windows` and latest available packages: NetCord/Services 1.0.0-beta.32, SteamKit2 4.0.0-Beta.3, and System.Configuration.ConfigurationManager/System.Speech 11.0.1. MumbleSharp remains on the custom 2.0.2-seqfix build. PocketTTS was synced to upstream 4.0.1 while retaining the fork's `--device` and `--local-paths` server options; the bot now starts it with `--default-voice`. Applied `dotnet format` and added a repository cspell dictionary. Rewrote repository history to remove Copilot co-author trailers and force-pushed master.
+- **2026-12-21**: Kept the project on the latest .NET 10 LTS toolchain: `net10.0-windows`, SDK 10.0.405 via a repository-local `.dotnet` SDK, and System.Configuration.ConfigurationManager/System.Speech 10.0.16. NetCord/Services remain on 1.0.0-beta.32, SteamKit2 on 4.0.0-Beta.3, and MumbleSharp on the custom 2.0.2-seqfix build. PocketTTS is synced to upstream 4.0.1 while retaining `--device` and `--local-paths`; the bot starts it with `--default-voice`. Applied `dotnet format` and added a repository cspell dictionary. Earlier on 2026-12-20, repository history was rewritten to remove Copilot co-author trailers and force-pushed.
 
 - **2026-10-02**: Added `Piper_` TTS via `python -m piper` and ffmpeg; ZIP uploads accept exactly one matched `.onnx`/`.onnx.json` pair or one PocketTTS `.wav`/`.mp3`/`.safetensors` file. Piper files are stored under `PocketTTS_VoiceDirectory/piper` and rediscovered on startup; rename/delete/list support Piper voices. Downloads and decompression are bounded, entry counts capped, upload names restricted. `EnablePiperTTS`, `PiperTTS_Python`, and `PiperTTS_MaxUploadSizeMB` are documented in the example config. Piper CLI was not installed locally for a live synthesis check.
 

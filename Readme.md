@@ -4,7 +4,7 @@ This works if you are me or have a fair bit of know-how.
 
 ## Requirements
 
-- [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) (Windows, x64)
+- [.NET 10 LTS SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (Windows, x64)
 - A Discord bot account with a valid token
 - A Steam account for message bridging
 - ffmpeg (for Coqui and Piper audio conversion)
@@ -23,6 +23,8 @@ This works if you are me or have a fair bit of know-how.
 dotnet build
 dotnet run
 ```
+
+The repository pins .NET SDK 10.0.405 and resolves a repository-local `.dotnet` install first. Install that SDK there with the official `dotnet-install.ps1` script if the local SDK is absent.
 
 ## Usage
 
