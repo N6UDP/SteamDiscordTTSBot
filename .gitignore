@@ -7,6 +7,7 @@
 App.config
 *.bak
 *.json
+!global.json
 
 # User-specific files
 *.rsuser

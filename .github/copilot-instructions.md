@@ -6,7 +6,7 @@ Always read and reference the shared memory bank at `.memory/README.md` before s
 
 ## Project Overview
 
-**DiscordBotTTS** is a C# (.NET 10) Discord bot that bridges Steam chat messages to Discord and Mumble voice channels via Text-to-Speech. It uses the **NetCord** library for Discord integration, **MumbleSharp** for Mumble integration, and **SteamKit2** for Steam connectivity.
+**DiscordBotTTS** is a C# (.NET 11) Discord bot that bridges Steam chat messages to Discord and Mumble voice channels via Text-to-Speech. It uses the **NetCord** library for Discord integration, **MumbleSharp** for Mumble integration, and **SteamKit2** for Steam connectivity.
 
 ## Security
 
@@ -54,12 +54,12 @@ Always read and reference the shared memory bank at `.memory/README.md` before s
 
 ### Dependencies
 
-- **NetCord** (1.0.0-beta.8) — Discord gateway, REST, voice
-- **NetCord.Services** (1.0.0-beta.8) — Service framework
-- **MumbleSharp** (local source, project reference) — Mumble voice protocol client (patched with sequence number fix)
-- **SteamKit2** (3.4.0) — Steam network client
-- **System.Speech** (10.0.x) — Windows SAPI TTS
-- **System.Configuration.ConfigurationManager** (10.0.x) — App.config access
+- **NetCord** (1.0.0-beta.32) — Discord gateway, REST, voice
+- **NetCord.Services** (1.0.0-beta.32) — Service framework
+- **MumbleSharp** (2.0.2-seqfix) — Mumble voice protocol client patched with a sequence number fix
+- **SteamKit2** (4.0.0-Beta.3) — Steam network client
+- **System.Speech** (11.0.1) — Windows SAPI TTS
+- **System.Configuration.ConfigurationManager** (11.0.1) — App.config access
 - **System.Text.Json** (built-in) — JSON serialization for user prefs & Steam ID mapping
 
 ### Build & Run

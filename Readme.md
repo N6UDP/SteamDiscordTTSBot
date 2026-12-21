@@ -4,7 +4,7 @@ This works if you are me or have a fair bit of know-how.
 
 ## Requirements
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (Windows, x64)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) (Windows, x64)
 - A Discord bot account with a valid token
 - A Steam account for message bridging
 - ffmpeg (for Coqui and Piper audio conversion)
