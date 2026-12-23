@@ -505,6 +505,8 @@ namespace DiscordBotTTS
                     var host = ConfigurationManager.AppSettings.Get("PocketTTS_ServerHost") ?? "localhost";
                     var port = ConfigurationManager.AppSettings.Get("PocketTTS_ServerPort") ?? "8000";
                     var defaultVoice = ConfigurationManager.AppSettings.Get("PocketTTS_DefaultVoice") ?? "alba";
+                    var language = ConfigurationManager.AppSettings.Get("PocketTTS_Language") ?? "english_2026-01";
+                    var languageFlag = !string.IsNullOrWhiteSpace(language) ? $" --language {language}" : "";
                     var hfToken = ConfigurationManager.AppSettings.Get("HuggingFace_Token") ?? "";
                     var localPathsFlag = _pocketLocalPaths ? " --local-paths" : "";
                     var device = ConfigurationManager.AppSettings.Get("PocketTTS_Device") ?? "";
@@ -516,12 +518,12 @@ namespace DiscordBotTTS
                     if (executable.Equals("uvx", StringComparison.OrdinalIgnoreCase))
                     {
                         fileName = uvxPath;
-                        arguments = $"--with soundfile --from {gitUrl} pocket-tts serve --host {host} --port {port} --default-voice {defaultVoice}{localPathsFlag}{deviceFlag}";
+                        arguments = $"--with soundfile --from {gitUrl} pocket-tts serve --host {host} --port {port} --default-voice {defaultVoice}{languageFlag}{localPathsFlag}{deviceFlag}";
                     }
                     else if (executable.Equals("pocket-tts", StringComparison.OrdinalIgnoreCase))
                     {
                         fileName = pocketTtsPath;
-                        arguments = $"serve --host {host} --port {port} --default-voice {defaultVoice}{localPathsFlag}{deviceFlag}";
+                        arguments = $"serve --host {host} --port {port} --default-voice {defaultVoice}{languageFlag}{localPathsFlag}{deviceFlag}";
                     }
                     else
                     {
@@ -529,7 +531,7 @@ namespace DiscordBotTTS
                         var parts = executable.Split(' ', 2);
                         fileName = parts[0];
                         var prefix = parts.Length > 1 ? parts[1] + " " : "";
-                        arguments = $"{prefix}serve --host {host} --port {port} --default-voice {defaultVoice}{localPathsFlag}{deviceFlag}";
+                        arguments = $"{prefix}serve --host {host} --port {port} --default-voice {defaultVoice}{languageFlag}{localPathsFlag}{deviceFlag}";
                     }
 
                     Log($"Starting PocketTTS server: {fileName} {arguments}");
@@ -1051,6 +1053,8 @@ namespace DiscordBotTTS
                             lsdDecodeSteps, temperature, noiseClamp, eosThreshold, framesAfterEos);
                         var device = ConfigurationManager.AppSettings.Get("PocketTTS_Device") ?? "";
                         if (!string.IsNullOrWhiteSpace(device)) exportVoiceFlags += $" --device {device}";
+                        var language = ConfigurationManager.AppSettings.Get("PocketTTS_Language") ?? "english_2026-01";
+                        if (!string.IsNullOrWhiteSpace(language)) exportVoiceFlags += $" --language {language}";
                         var fullCmd = BuildPocketTTSCommand("export-voice", $"\"{tempInput}\" \"{outputPath}\"{exportVoiceFlags}");
                         // Parse the command
                         var cmdParts = fullCmd.Split(' ', 2);
