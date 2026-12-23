@@ -505,7 +505,7 @@ namespace DiscordBotTTS
                     var host = ConfigurationManager.AppSettings.Get("PocketTTS_ServerHost") ?? "localhost";
                     var port = ConfigurationManager.AppSettings.Get("PocketTTS_ServerPort") ?? "8000";
                     var defaultVoice = ConfigurationManager.AppSettings.Get("PocketTTS_DefaultVoice") ?? "alba";
-                    var language = ConfigurationManager.AppSettings.Get("PocketTTS_Language") ?? "english_2026-01";
+                    var language = ConfigurationManager.AppSettings.Get("PocketTTS_Language") ?? "english";
                     var languageFlag = !string.IsNullOrWhiteSpace(language) ? $" --language {language}" : "";
                     var hfToken = ConfigurationManager.AppSettings.Get("HuggingFace_Token") ?? "";
                     var localPathsFlag = _pocketLocalPaths ? " --local-paths" : "";
@@ -727,6 +727,45 @@ namespace DiscordBotTTS
             }
         }
 
+        private static bool IsLegacyPocketVoice(string voiceName, string path)
+        {
+            var configured = (ConfigurationManager.AppSettings.Get("PocketTTS_LegacyVoices") ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var fileName = Path.GetFileName(path);
+            var stem = Path.GetFileNameWithoutExtension(path);
+            if (configured.Any(name => name.Equals(voiceName, StringComparison.OrdinalIgnoreCase)
+                || name.Equals(fileName, StringComparison.OrdinalIgnoreCase)
+                || name.Equals(stem, StringComparison.OrdinalIgnoreCase)
+                || ($"Pocket_{name}").Equals(voiceName, StringComparison.OrdinalIgnoreCase)))
+                return true;
+
+            if (!path.EndsWith(".safetensors", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+                return false;
+
+            try
+            {
+                using var stream = File.OpenRead(path);
+                using var reader = new BinaryReader(stream);
+                var headerLength = reader.ReadUInt64();
+                if (headerLength == 0 || headerLength > 1024 * 1024)
+                    return false;
+                var header = System.Text.Encoding.UTF8.GetString(reader.ReadBytes((int)headerLength));
+                using var document = JsonDocument.Parse(header);
+                return document.RootElement.TryGetProperty("audio_prompt", out _);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string GetPocketVoiceLanguage(string voiceName, string path)
+        {
+            return IsLegacyPocketVoice(voiceName, path)
+                ? ConfigurationManager.AppSettings.Get("PocketTTS_LegacyLanguage") ?? "english_2026-01"
+                : "";
+        }
+
         /// <summary>
         /// Stream PocketTTS audio directly into a MemoryStream via ffmpeg, without a temp file.
         /// Downloads the WAV from the PocketTTS server and pipes it through ffmpeg stdin → stdout.
@@ -755,6 +794,12 @@ namespace DiscordBotTTS
                 using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(requestTimeout) };
                 using var formContent = new MultipartFormDataContent();
                 formContent.Add(new StringContent(text), "text");
+                var voiceLanguage = GetPocketVoiceLanguage(voice, resolvedVoice);
+                if (!string.IsNullOrWhiteSpace(voiceLanguage))
+                {
+                    formContent.Add(new StringContent(voiceLanguage), "language");
+                    Log($"PocketTTS routed voice '{voice}' to language model '{voiceLanguage}'");
+                }
 
                 if (File.Exists(resolvedVoice))
                 {
@@ -1053,7 +1098,7 @@ namespace DiscordBotTTS
                             lsdDecodeSteps, temperature, noiseClamp, eosThreshold, framesAfterEos);
                         var device = ConfigurationManager.AppSettings.Get("PocketTTS_Device") ?? "";
                         if (!string.IsNullOrWhiteSpace(device)) exportVoiceFlags += $" --device {device}";
-                        var language = ConfigurationManager.AppSettings.Get("PocketTTS_Language") ?? "english_2026-01";
+                        var language = ConfigurationManager.AppSettings.Get("PocketTTS_Language") ?? "english";
                         if (!string.IsNullOrWhiteSpace(language)) exportVoiceFlags += $" --language {language}";
                         var fullCmd = BuildPocketTTSCommand("export-voice", $"\"{tempInput}\" \"{outputPath}\"{exportVoiceFlags}");
                         // Parse the command

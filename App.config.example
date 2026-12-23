@@ -66,8 +66,11 @@
         <add key="PocketTTS_ServerHost" value="localhost" />
         <add key="PocketTTS_ServerPort" value="8000" />
         <add key="PocketTTS_DefaultVoice" value="alba" />
-        <!-- Keep 2026-01 to match legacy audio_prompt .safetensors. Set to english for the latest model. -->
-        <add key="PocketTTS_Language" value="english_2026-01" />
+        <!-- Default model for new voices. Legacy voices are auto-routed by safetensors format. -->
+        <add key="PocketTTS_Language" value="english" />
+        <add key="PocketTTS_LegacyLanguage" value="english_2026-01" />
+        <!-- Optional comma-separated voice names/filenames for model-state files created with an older model. -->
+        <add key="PocketTTS_LegacyVoices" value="" />
         <add key="PocketTTS_StartupTimeout" value="120" />
         <add key="PocketTTS_RetryInterval" value="3" />
         <add key="PocketTTS_RequestTimeout" value="60" />

@@ -16,7 +16,7 @@ This works if you are me or have a fair bit of know-how.
 2. Edit the values within:
    - `BotToken` — your Discord bot token
    - `SteamUser` / `SteamPass` — Steam credentials (required for Steam→Discord TTS bridge)
-   - TTS engine settings (optional, for Coqui TTS)
+   - TTS engine settings (optional, for Coqui and PocketTTS); `PocketTTS_Language` selects the current model and `PocketTTS_LegacyLanguage` handles old voices
 3. Build and run:
 
 ```powershell
